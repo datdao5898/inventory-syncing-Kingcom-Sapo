@@ -233,6 +233,13 @@ button.sm { padding:3px 9px; font-size:12px; }
 .miss { color:var(--bad); font-size:12px; }
 .warnline { color:#92400e; }
 tr.sum td { background:var(--hover); font-weight:600; }
+/* bang san pham chay QC: noi bat giong the tung gian */
+#ads-prod .sec-h { background:#eff6ff; border-left:5px solid #1d4ed8; border-bottom-color:#dbeafe; }
+#ads-prod .sec-h h3 { font-size:16px; font-weight:700; color:#1e3a8a; }
+#ads-prod .sec-h .shop-pill { display:inline-block; margin-left:8px; background:#1d4ed8; color:#fff; font-size:13px; font-weight:600; padding:2px 10px; border-radius:20px; vertical-align:2px; }
+#ads-prod tr.sum td { background:#dbeafe; color:#1e3a8a; font-size:14.5px; font-weight:700; border-left:5px solid #1d4ed8; padding-top:9px; padding-bottom:9px; }
+#ads-prod td.pname .nm2 { font-weight:600; color:var(--text); font-size:13.5px; }
+#ads-prod tbody tr:not(.sum):hover { background:#f8fafc; }
 tr.subrow td { font-size:12.5px; color:var(--text2); border-bottom-style:dashed; }
 tr.subrow td:first-child { padding-left:30px !important; }
 tr.kw td { background:#fcfcfd; } tr.kw td:first-child { padding-left:46px !important; }
@@ -988,7 +995,7 @@ function renderAds() {
       '<td class="num"><b>' + pctv(p.tacos) + '</b>' + lvDot(tacosLv(p, T)) + '</td><td class="num">' + pctv(p.ctr, 2) + lvDot(ctrLv(p, T)) + '</td>' +
       '<td class="num">' + pctv(p.cr, 2) + lvDot(crLv(p, T)) + '</td><td class="num">' + fmt(p.conversions) + '</td>';
   const P_COLS = adsFull ? PROD_COLS : 9;
-  h += '<div class="sec" id="ads-prod"><div class="sec-h"><div><h3>Theo sản phẩm chạy quảng cáo</h3><p>Gán SKU Sapo cho sản phẩm để tính TACOS' + (adsFull ? '' : ' · chấm xanh = đạt ngưỡng tốt, đỏ = cần xem lại') + '</p></div>' +
+  h += '<div class="sec" id="ads-prod"><div class="sec-h"><div><h3>Theo sản phẩm chạy quảng cáo' + (adsShop ? '<span class="shop-pill">' + esc(adsShop) + '</span>' : '') + '</h3><p>Gán SKU Sapo cho sản phẩm để tính TACOS' + (adsFull ? '' : ' · chấm xanh = đạt ngưỡng tốt, đỏ = cần xem lại') + '</p></div>' +
     '<div class="row" style="gap:8px"><span id="pick-adsprod"></span><select id="ads-shop"><option value="">Tất cả gian hàng</option>' + a.shops.map(s => '<option' + (s.shop === adsShop ? ' selected' : '') + '>' + esc(s.shop) + '</option>').join('') + '</select></div></div>' +
     '<div class="wrap"><table class="tight"><thead>' +
     (adsFull ? grp([['', 2], ['Chi phí &amp; doanh số QC', 5], ['So với doanh thu Sapo', 2], ['Hiển thị &amp; chuyển đổi', 8], ['Chuyển đổi trực tiếp', 5]]) : '') +
