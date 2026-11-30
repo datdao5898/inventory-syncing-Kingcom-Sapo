@@ -191,9 +191,10 @@ button.warnbtn:hover { background:#fef2f2; border-color:var(--bad); }
 .view-seg { margin-left:auto; }
 .shop-cards { display:grid; gap:14px; margin-top:14px; }
 .scard { border:1px solid var(--line); border-radius:var(--radius); background:var(--card); overflow:hidden; }
-.scard-h { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; flex-wrap:wrap; padding:14px 18px 10px; }
-.scard-h h3 { margin:0; font-size:16px; font-weight:600; }
-.scard-h .meta { font-size:12.5px; color:var(--muted); margin-top:2px; }
+.scard-h { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; flex-wrap:wrap; padding:14px 18px 12px; background:#eff6ff; border-left:5px solid #1d4ed8; border-bottom:1px solid #dbeafe; margin-bottom:12px; }
+.scard-h h3 { margin:0; font-size:19px; font-weight:700; color:#1e3a8a; letter-spacing:-.01em; }
+.scard-h .meta { font-size:12.5px; color:var(--muted); margin-top:4px; }
+.scard-h .saleman { display:inline-block; background:#1d4ed8; color:#fff; font-weight:600; padding:1px 9px; border-radius:20px; }
 .verdict { display:inline-flex; align-items:center; gap:6px; font-size:13px; font-weight:600; padding:4px 12px; border-radius:20px; white-space:nowrap; }
 .verdict.good { background:#dcfce7; color:#166534; } .verdict.warn { background:#fef3c7; color:#92400e; }
 .verdict.bad { background:#fee2e2; color:#991b1b; } .verdict.info { background:#f4f4f5; color:#52525b; }
@@ -849,7 +850,7 @@ function shopCard(s, a) {
   const split = [pa && sa ? ['QC Sản phẩm', pa] : null, sa ? ['QC Shop', sa] : null].filter(Boolean)
     .map(([l, m]) => l + ': chi <b>' + money(m.cost) + '</b> → <b>' + money(m.gmv) + '</b> (ROAS ' + num1(m.roas) + ')').join(' &nbsp;·&nbsp; ');
   return '<div class="scard"><div class="scard-h"><div><h3>' + esc(s.shop) + '</h3><div class="meta">' +
-    (s.saleman ? 'Saleman: <b>' + esc(s.saleman) + '</b> · ' : '') + esc(s.kinds.map(k => k === 'shop' ? 'QC Shop' : 'QC Sản phẩm').join(' + ')) +
+    (s.saleman ? '<span class="saleman">Saleman: ' + esc(s.saleman) + '</span> · ' : '') + esc(s.kinds.map(k => k === 'shop' ? 'QC Shop' : 'QC Sản phẩm').join(' + ')) +
     ' · tải lên ' + esc(s.uploaded_at.slice(11)) + ' ' + dmy(s.uploaded_at.slice(0, 10)) +
     ' · <button class="link" style="padding:0" data-del="' + esc(id) + '">' + (adsDel === id ? 'Bấm lần nữa để xoá' : 'Xoá file') + '</button></div></div>' +
     '<span class="verdict ' + worst + '">' + VERDICT[worst] + '</span></div>' +
