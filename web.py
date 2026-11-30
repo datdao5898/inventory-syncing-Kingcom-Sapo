@@ -16,8 +16,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
 import ads
+import lark_base
 import sales
 import sync
+
+lark_push_lock = threading.Lock()
 
 SETTINGS_FILE = os.path.join(sync.BASE_DIR, "settings.json")
 REPORT_DIR = sync.REPORT_DIR
@@ -326,6 +329,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json({"periods": plist, "thresholds": ads.THRESHOLDS, "kinds": ads.KINDS,
                             "saleman_map": ads.salesmen(), "salesmen": sorted(set(ads.SALESMEN) | set(ads.salesmen().values())),
                             "analysis": ads.analyze(start, end, report) if start and end else None})
+        elif path == "/api/lark":
+            self.send_json({"configured": lark_base.configured(), "url": lark_base.base_url()})
         elif path == "/api/sales.xlsx":
             r = sales_job.report
             if not r or sales_job.running:
@@ -402,6 +407,23 @@ class Handler(BaseHTTPRequestHandler):
             kind = body.get("kind") if body.get("kind") in ads.KINDS else None
             ok = ads.delete_upload(str(body.get("shop", "")), str(body.get("from", "")), str(body.get("to", "")), kind)
             self.send_json({"ok": ok}, 200 if ok else 404)
+        elif path == "/api/lark":
+            r = sales_job.report
+            if not r or sales_job.running:
+                self.send_json({"ok": False, "error": "Chưa có dữ liệu, hãy bấm Lấy dữ liệu trước"}, 409)
+                return
+            if not lark_push_lock.acquire(blocking=False):
+                self.send_json({"ok": False, "error": "Đang chuyển lên Lark Base, chờ chút rồi thử lại"}, 409)
+                return
+            try:
+                res = lark_base.push(r, ads.analyze(r["from"], r["to"], r))
+            except Exception as e:  # loi Lark / mang -> bao len giao dien
+                sync.log.error("Lark Base: %s", e)
+                self.send_json({"ok": False, "error": str(e)[:300]}, 502)
+                return
+            finally:
+                lark_push_lock.release()
+            self.send_json({"ok": True, **res})
         elif path == "/api/saleman":
             shop, name = str(body.get("shop", "")).strip(), str(body.get("name", "")).strip()
             if not shop or len(name) > 60:

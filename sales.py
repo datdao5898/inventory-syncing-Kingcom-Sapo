@@ -400,8 +400,8 @@ def _shopee_shops(report):
     return [(r, prods.get(r["shop"], [])) for r in report["shops"] if r["channel"] == "Shopee"]
 
 
-def tracker_sheet(ws, report, ad_shops, x, period):
-    """Sheet Tong Quan (file mau) + cac cot bo sung cua tool o nhom cuoi."""
+def tracker_table(report, ad_shops):
+    """So lieu sheet Tong Quan: (cols, rows, total). Dung chung cho Excel va Lark Base."""
     import ads
     sm = ads.salesmen()
     vn = lambda v: f"{round(v):,}".replace(",", ".")
@@ -475,6 +475,12 @@ def tracker_sheet(ws, report, ad_shops, x, period):
             ("TACOS SP chạy QC", PCT, 11, R, SLATE), ("Bán chạy nhất (số lượng)", None, 38, L, SLATE),
             ("Thương hiệu bán chạy (số lượng)", None, 32, L, SLATE), (f"Số SP bán ≥ {TOP_QTY} cái", MONEY, 11, C, SLATE),
             ("Đánh giá tự động", None, 60, L, SLATE)]
+    return cols, rows, total
+
+
+def tracker_sheet(ws, report, ad_shops, x, period):
+    """Sheet Tong Quan (file mau) + cac cot bo sung cua tool o nhom cuoi."""
+    cols, rows, total = tracker_table(report, ad_shops)
     n = len(cols)
     x.bar(ws, 1, "TỔNG DOANH THU CÁC SÀN THƯƠNG MẠI ĐIỆN TỬ", n, size=17, height=39)
     x.info(ws, 2, n, "Kỳ báo cáo (Tuần):", period,
@@ -501,9 +507,9 @@ def tracker_sheet(ws, report, ad_shops, x, period):
     ws.sheet_view.zoomScale = 110
 
 
-def ads_sheet(ws, a, x, period):
-    """Sheet Chi Tiet (file mau): tung san pham / QC Shop / tu khoa, moi gian ket thuc bang dong Tong gian."""
-    T = a["thresholds"]
+def ads_table(a):
+    """So lieu sheet Chi Tiet: (cols, [(shop, [dong san pham / QC Shop / tu khoa], dong Tong gian)]).
+    Moi dong kem co: (values, la dong tu khoa?). Dung chung cho Excel va Lark Base."""
     pct = lambda v: None if v is None else v / 100
     rnd = lambda v: None if v is None else round(v)
 
@@ -526,28 +532,40 @@ def ads_sheet(ws, a, x, period):
             ("Đơn từ QC (tổng)", MONEY, 10, C, TEAL), ("CR", "0.00%", 9, R, TEAL), ("ROAS", RATIO, 9, R, TEAL),
             ("ACOS", PCT, 9, R, TEAL), ("Doanh thu Sapo SP chạy QC (đ)", MONEY, 15, R, TEAL), ("TACOS", PCT, 9, R, TEAL),
             ("Đánh giá tự động", None, 60, L, TEAL)]
+    out = []
+    for s in a["shops"]:
+        lines = [(line(s["shop"], EXCEL_KINDS["product"], p["name"], ", ".join(p["skus"]), p), False) for p in s["products"]]
+        sa = s.get("shop_ads")
+        if sa:
+            lines.append((line(s["shop"], EXCEL_KINDS["shop"], ", ".join(sa["campaigns"]) or EXCEL_KINDS["shop"], "(cả gian)", sa), False))
+            for kw in sa.get("keywords", []):
+                lines.append((line(s["shop"], EXCEL_KINDS["shop"], f"   Từ khóa: {kw['keyword']}" + (f" ({kw['keyword_type']})" if kw["keyword_type"] else ""),
+                                   "", kw, sapo=False), True))
+        total = line(f"Tổng {s['shop']}", "Tổng gian hàng" + (f" · {s['saleman']}" if s.get("saleman") else ""), "", "",
+                     dict(s, sapo_revenue=s.get("sapo_revenue") or 0))
+        out.append((s, lines, total))
+    return cols, out
+
+
+def ads_sheet(ws, a, x, period):
+    """Sheet Chi Tiet (file mau): tung san pham / QC Shop / tu khoa, moi gian ket thuc bang dong Tong gian."""
+    T = a["thresholds"]
+    cols, shops = ads_table(a)
     n = len(cols)
     x.bar(ws, 1, "CHI TIẾT CHIẾN DỊCH QUẢNG CÁO", n, size=16, height=41)
     x.info(ws, 2, n, "Thời gian:", period, "Cột tiêu đề xanh ngọc (từ “Đơn từ QC” trở đi): chỉ số bổ sung của tool (tính cả chuyển đổi gián tiếp, ghép doanh thu Sapo).")
     x.header(ws, 4, cols, height=67)
     kind_style = {1: {"fill": x.fill(YELLOW)}}
     k, r = 0, 5
-    for s in a["shops"]:
-        lines = [line(s["shop"], EXCEL_KINDS["product"], p["name"], ", ".join(p["skus"]), p) for p in s["products"]]
-        sa = s.get("shop_ads")
-        if sa:
-            lines.append(line(s["shop"], EXCEL_KINDS["shop"], ", ".join(sa["campaigns"]) or EXCEL_KINDS["shop"], "(cả gian)", sa))
-            for kw in sa.get("keywords", []):
-                lines.append(line(s["shop"], EXCEL_KINDS["shop"], f"   Từ khóa: {kw['keyword']}" + (f" ({kw['keyword_type']})" if kw["keyword_type"] else ""),
-                                  "", kw, sapo=False))
-        for i, v in enumerate(lines):
+    for _, lines, total in shops:
+        for i, (v, _kw) in enumerate(lines):
+            v = list(v)
             if i:
                 v[0] = None  # file mau: ten gian chi ghi o dong dau cua gian
             x.row(ws, r, cols, v, zebra=k % 2 == 1, height=40, styles={**kind_style, 0: {"font": x.font(bold=True, color=BLUE)}})
             r += 1
             k += 1
-        x.row(ws, r, cols, line(f"Tổng {s['shop']}", "Tổng gian hàng" + (f" · {s['saleman']}" if s.get("saleman") else ""), "", "",
-                                dict(s, sapo_revenue=s.get("sapo_revenue") or 0)), total=True, height=40)
+        x.row(ws, r, cols, total, total=True, height=40)
         r += 1
         k = 0
     x.notes(ws, r + 1, 17, [
@@ -561,30 +579,41 @@ def ads_sheet(ws, a, x, period):
     ws.freeze_panes = "D5"
 
 
-def top_sheet(ws, report, x, names, period):
-    """Sheet Top Sell (file mau): moi gian 1 khoi Top san pham ban chay theo so luong (it nhat TOP_N, du cac SP >= TOP_QTY)."""
+TOP_COLS = [("SKU", None, 20, "center", TEAL), ("Tên Sản Phẩm", None, 54, "left", TEAL), ("Số Lượng", MONEY, 18, "center", TEAL),
+            ("Doanh Thu", MONEY, 24, "right", TEAL), ("Thương hiệu", None, 16, "center", TEAL)]
+
+
+def top_blocks(report, names):
+    """So lieu sheet Top Sell: moi gian Shopee {shop, saleman, rows: [[sku, ten, so luong, doanh thu, thuong hieu]]},
+    it nhat TOP_N SP, du cac SP >= TOP_QTY cai, xep theo so luong. Dung chung cho Excel va Lark Base."""
     import ads
-    sm = ads.salesmen()
-    C, L, R = "center", "left", "right"
-    cols = [("SKU", None, 20, C, TEAL), ("Tên Sản Phẩm", None, 54, L, TEAL), ("Số Lượng", MONEY, 18, C, TEAL),
-            ("Doanh Thu", MONEY, 24, R, TEAL), ("Thương hiệu", None, 16, C, TEAL)]
-    r = 2
+    sm, out = ads.salesmen(), []
     for shop, prods in _shopee_shops(report):
         known = {k for k in (brand_key(p["name"]) for p in prods) if k}
         ranked = sorted((p for p in prods if p["qty"] > 0), key=lambda p: (-p["qty"], -p["revenue"]))
         n = max(TOP_N, sum(1 for p in ranked if p["qty"] >= TOP_QTY))
-        saleman = ads.salesman_of(shop["shop"], sm)
-        x.bar(ws, r, shop["shop"].upper(), len(cols), size=16, height=42)
-        x.bar(ws, r + 1, f"TOP {min(n, len(ranked)) or TOP_N} SẢN PHẨM BÁN CHẠY" + (f"  ·  Saleman: {saleman}" if saleman else "")
+        rows = [[p["sku"], p["name"], p["qty"], round(p["revenue"]),
+                 names.get(brand_key(p["name"], known), brand_key(p["name"], known)) or "Khác"] for p in ranked[:n]]
+        out.append({"shop": shop["shop"], "saleman": ads.salesman_of(shop["shop"], sm), "rows": rows})
+    return out
+
+
+def top_sheet(ws, report, x, names, period):
+    """Sheet Top Sell (file mau): moi gian 1 khoi Top san pham ban chay theo so luong (it nhat TOP_N, du cac SP >= TOP_QTY)."""
+    cols = TOP_COLS
+    r = 2
+    for b in top_blocks(report, names):
+        rows, saleman = b["rows"], b["saleman"]
+        x.bar(ws, r, b["shop"].upper(), len(cols), size=16, height=42)
+        x.bar(ws, r + 1, f"TOP {len(rows) or TOP_N} SẢN PHẨM BÁN CHẠY" + (f"  ·  Saleman: {saleman}" if saleman else "")
               + f"  ·  {period}", len(cols), fill=BLUE, size=11, height=32)
         x.header(ws, r + 3, cols, height=39, size=11)
-        for i, p in enumerate(ranked[:n]):
-            brand = names.get(brand_key(p["name"], known), brand_key(p["name"], known)) or "Khác"
-            bold = {j: {"font": x.font(bold=True)} for j in range(len(cols))} if p["qty"] >= TOP_QTY else None
-            x.row(ws, r + 4 + i, cols, [p["sku"], p["name"], p["qty"], round(p["revenue"]), brand], zebra=i % 2 == 1, height=26, styles=bold)
-        if not ranked:
+        for i, v in enumerate(rows):
+            bold = {j: {"font": x.font(bold=True)} for j in range(len(cols))} if v[2] >= TOP_QTY else None
+            x.row(ws, r + 4 + i, cols, v, zebra=i % 2 == 1, height=26, styles=bold)
+        if not rows:
             ws.cell(r + 4, 1, "Không có sản phẩm bán ra trong kỳ").font = x.font(italic=True, color=MUTED)
-        r += 4 + max(len(ranked[:n]), 1) + 2
+        r += 4 + max(len(rows), 1) + 2
     ws.cell(r, 1, f"In đậm: sản phẩm bán ≥ {TOP_QTY} cái trong kỳ. Xếp theo số lượng bán (không tính đơn huỷ, đã trừ hoàn).").font = \
         x.font(9.5, color=MUTED, italic=True)
 

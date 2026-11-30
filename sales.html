@@ -286,6 +286,7 @@ input.sm-in { width:96px; }
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
   <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v12M7 11l5 5 5-5M4 20h16"/></symbol>
   <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 20V6M6 11l6-6 6 6M5 4h14"/></symbol>
 </svg>
 
 <div class="top">
@@ -305,6 +306,8 @@ input.sm-in { width:96px; }
       <button class="primary" id="run"><svg class="i"><use href="#i-search"/></svg>Lấy dữ liệu</button>
       <span class="spacer"></span>
       <a class="btn" id="xlsx" href="api/sales.xlsx" style="display:none" title="Excel trình bày theo file mẫu FORM_REPORT_SHOPEE_ADS_MAU (chỉ gian Shopee): Tổng Quan · Chi Tiết · Top Sell · Thương hiệu"><svg class="i"><use href="#i-down"/></svg>Tải Excel</a>
+      <button id="lark" style="display:none" title="Đẩy kỳ đang xem lên Lark Base “Báo cáo Shopee Ads” (3 bảng: Tổng Quan · Chi tiết QC · Top Sell). Đẩy lại cùng kỳ thì thay số cũ, không bị trùng."><svg class="i"><use href="#i-up"/></svg>Chuyển lên Lark Base</button>
+      <a class="btn" id="lark-link" target="_blank" rel="noopener" style="display:none">Mở Lark Base ↗</a>
     </div>
     <div id="status" class="small muted" style="margin-top:10px">Chọn kỳ (hoặc bấm Tuần trước) rồi Lấy dữ liệu: lấy đơn Shopee, TikTok Shop từ Sapo theo ngày tạo đơn, mất khoảng 1–2 phút.</div>
   </div>
@@ -477,6 +480,7 @@ async function load() {
   if (r.running) {
     const [n, t] = r.progress;
     $('#xlsx').style.display = 'none';
+    $('#lark').style.display = 'none';
     $('#status').innerHTML = '<div class="row"><div class="spinner"></div>Đang lấy đơn hàng từ Sapo' + (t ? ': ' + fmt(n) + ' / ' + fmt(t) + ' đơn' : '...') + '</div>' +
       '<div class="progress"><i style="width:' + (t ? Math.round(100 * n / t) : 3) + '%"></i></div>';
     timer = setTimeout(load, 1500);
@@ -491,8 +495,27 @@ async function load() {
   $('#status').textContent = 'Kỳ: ' + dmy(data.from) + ' – ' + dmy(data.to) + ' · dữ liệu lấy lúc ' + data.generated_at.slice(11) + ' ' +
     dmy(data.generated_at.slice(0, 10)) + '. Bấm "Lấy dữ liệu" lần nữa để lấy số mới nhất.';
   $('#xlsx').style.display = '';
+  $('#lark').style.display = '';
   render();
 }
+$('#lark').addEventListener('click', async () => {
+  const b = $('#lark'), label = b.innerHTML;
+  b.disabled = true;
+  b.innerHTML = '<div class="spinner"></div>Đang chuyển...';
+  const r = await api('api/lark', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'}).catch(() => ({data: null}));
+  b.disabled = false;
+  b.innerHTML = label;
+  const d = r.data;
+  if (!d || !d.ok) { toast((d && d.error) || 'Không chuyển được lên Lark Base'); return; }
+  toast('Đã chuyển kỳ ' + d.period + ' lên Lark Base: ' + Object.entries(d.counts).map(([k, v]) => k + ' ' + v + ' dòng').join(', ') +
+    (d.replaced ? ' (đã thay số cũ cùng kỳ)' : '') + (d.no_ads ? '. Chưa có file Quảng cáo Shopee cùng kỳ nên bảng Chi tiết QC chưa có số.' : ''));
+  if (d.url) { const a = $('#lark-link'); a.href = d.url; a.style.display = ''; }
+});
+api('api/lark').then(r => {
+  const d = r.data || {};
+  if (!d.configured) { $('#lark').title = 'Chưa cấu hình app Lark (LARK_APP_ID / LARK_APP_SECRET) trong .env của app đồng bộ'; }
+  if (d.url) { const a = $('#lark-link'); a.href = d.url; a.style.display = ''; }
+}).catch(() => {});
 async function run() {
   const from = $('#from').value, to = $('#to').value;
   if (!from || !to || from > to) { toast('Chọn khoảng ngày hợp lệ'); return; }
