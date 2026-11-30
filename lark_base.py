@@ -110,7 +110,7 @@ def base_url():
 
 
 def _share(cfg):
-    """Chi chia se cho dung cac tai khoan Lark ghi trong LARK_BASE_SHARE (email, cach nhau dau phay), quyen sua.
+    """Chi chia se cho dung cac tai khoan Lark ghi trong LARK_BASE_SHARE (email hoac open_id ou_..., cach nhau dau phay).
     Khong tu chia se cho group / ca cong ty. Ai da chia se thi ghi vao cfg de khong gui thong bao lai."""
     want = [e.strip() for e in os.environ.get("LARK_BASE_SHARE", "").split(",") if e.strip()]
     done = cfg.setdefault("shared", [])
@@ -119,7 +119,7 @@ def _share(cfg):
             continue
         try:
             _api("POST", f"/drive/v1/permissions/{cfg['app_token']}/members?type=bitable&need_notification=true",
-                 {"member_type": "email", "member_id": email, "perm": "full_access"})
+                 {"member_type": "openid" if email.startswith("ou_") else "email", "member_id": email, "perm": "full_access"})
             done.append(email)
             log.info("Lark Base: đã chia sẻ cho %s", email)
         except RuntimeError as e:
