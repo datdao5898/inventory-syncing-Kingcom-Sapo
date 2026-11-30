@@ -390,7 +390,9 @@ class Handler(BaseHTTPRequestHandler):
             replaced = ads.add_upload(parsed)
             sync.log.info("%s: tải lên %s (%s → %s, %s chiến dịch)%s", ads.KINDS[parsed["kind"]], parsed["shop"],
                           parsed["from"], parsed["to"], len(parsed["campaigns"]), " - thay bản cũ" if replaced else "")
-            self.send_json({"ok": True, "shop": parsed["shop"], "kind": parsed["kind"], "kind_label": ads.KINDS[parsed["kind"]],
+            # Lark Base: tu cap nhat dong cua gian nay (chay nen); ky le (khong phai thu 2 - CN) -> bao lai
+            lark_note = lark_base.auto_push(parsed["from"], parsed["to"], [parsed["shop"]], "tải file QC " + parsed["shop"])
+            self.send_json({"ok": True, "lark_note": lark_note, "shop": parsed["shop"], "kind": parsed["kind"], "kind_label": ads.KINDS[parsed["kind"]],
                             "from": parsed["from"], "to": parsed["to"],
                             "campaigns": len(parsed["campaigns"]), "replaced": replaced,
                             # file loai kia (SP <-> Shop) cua cung gian dang o ky khac chong lan -> canh bao xuat lai cho cung ky
@@ -402,6 +404,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json({"ok": False, "error": "Dữ liệu không hợp lệ"}, 400)
                 return
             ads.set_map(item, [str(x) for x in skus])
+            lark_base.auto_push_latest("gán SKU")
             self.send_json({"ok": True})
         elif path == "/api/ads/delete":
             kind = body.get("kind") if body.get("kind") in ads.KINDS else None
@@ -431,6 +434,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             ads.set_salesman(shop, name)
             sync.log.info("Saleman: %s → %s", shop, name or "(bỏ trống)")
+            lark_base.auto_push_latest("gán saleman")
             self.send_json({"ok": True})
         elif path == "/api/settings":
             site = self.site()
@@ -460,6 +464,7 @@ def main():
     setup_logging()
     state.migrate()
     threading.Thread(target=scheduler, daemon=True).start()
+    threading.Thread(target=lark_base.weekly_loop, daemon=True).start()  # thu 2 8h tu chuyen tuan truoc len Lark Base
     host = os.environ.get("WEB_HOST", "0.0.0.0")
     port = int(os.environ.get("WEB_PORT", "8080"))
     sync.log.info("Web chay tai http://%s:%s", host, port)

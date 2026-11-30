@@ -240,6 +240,8 @@ tr.sum td { background:var(--hover); font-weight:600; }
 #ads-prod tr.sum td { background:#dbeafe; color:#1e3a8a; font-size:14.5px; font-weight:700; border-left:5px solid #1d4ed8; padding-top:9px; padding-bottom:9px; }
 #ads-prod td.pname .nm2 { font-weight:600; color:var(--text); font-size:13.5px; }
 #ads-prod tbody tr:not(.sum):hover { background:#f8fafc; }
+.lark-msg { margin-top:10px; padding:10px 12px; border-radius:6px; font-size:13px; border-left:4px solid; }
+.lark-msg.ok { background:#f0fdf4; border-color:#16a34a; } .lark-msg.bad { background:#fef2f2; border-color:#dc2626; color:#991b1b; }
 tr.subrow td { font-size:12.5px; color:var(--text2); border-bottom-style:dashed; }
 tr.subrow td:first-child { padding-left:30px !important; }
 tr.kw td { background:#fcfcfd; } tr.kw td:first-child { padding-left:46px !important; }
@@ -306,9 +308,10 @@ input.sm-in { width:96px; }
       <button class="primary" id="run"><svg class="i"><use href="#i-search"/></svg>Lấy dữ liệu</button>
       <span class="spacer"></span>
       <a class="btn" id="xlsx" href="api/sales.xlsx" style="display:none" title="Excel trình bày theo file mẫu FORM_REPORT_SHOPEE_ADS_MAU (chỉ gian Shopee): Tổng Quan · Chi Tiết · Top Sell · Thương hiệu"><svg class="i"><use href="#i-down"/></svg>Tải Excel</a>
-      <button id="lark" style="display:none" title="Đẩy kỳ đang xem lên Lark Base “Báo cáo Shopee Ads” (3 bảng: Tổng Quan · Chi tiết QC · Top Sell). Đẩy lại cùng kỳ thì thay số cũ, không bị trùng."><svg class="i"><use href="#i-up"/></svg>Chuyển lên Lark Base</button>
+      <button id="lark" style="display:none" title="Đẩy tuần đang xem (phải là tuần thứ 2 – Chủ nhật) lên Lark Base “Shopee Ads Weekly Report”: bảng This Week (Dashboard) + History. Đẩy lại cùng tuần thì thay số cũ, không trùng. Thứ 2 8h tool tự đẩy tuần trước; tải file QC thì tự cập nhật gian đó."><svg class="i"><use href="#i-up"/></svg>Chuyển lên Lark Base</button>
       <a class="btn" id="lark-link" target="_blank" rel="noopener" style="display:none">Mở Lark Base ↗</a>
     </div>
+    <div id="lark-msg" class="lark-msg" style="display:none"></div>
     <div id="status" class="small muted" style="margin-top:10px">Chọn kỳ (hoặc bấm Tuần trước) rồi Lấy dữ liệu: lấy đơn Shopee, TikTok Shop từ Sapo theo ngày tạo đơn, mất khoảng 1–2 phút.</div>
   </div>
 
@@ -505,10 +508,16 @@ $('#lark').addEventListener('click', async () => {
   const r = await api('api/lark', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'}).catch(() => ({data: null}));
   b.disabled = false;
   b.innerHTML = label;
-  const d = r.data;
-  if (!d || !d.ok) { toast((d && d.error) || 'Không chuyển được lên Lark Base'); return; }
-  toast('Đã chuyển kỳ ' + d.period + ' lên Lark Base: ' + Object.entries(d.counts).map(([k, v]) => k + ' ' + v + ' dòng').join(', ') +
-    (d.replaced ? ' (đã thay số cũ cùng kỳ)' : '') + (d.no_ads ? '. Chưa có file Quảng cáo Shopee cùng kỳ nên bảng Chi tiết QC chưa có số.' : ''));
+  const d = r.data, m = $('#lark-msg');
+  m.style.display = '';
+  if (!d || !d.ok) { m.className = 'lark-msg bad'; m.innerHTML = '✗ ' + esc((d && d.error) || 'Không chuyển được lên Lark Base'); return; }
+  const mode = {new_week: 'Tuần mới: bảng “This Week” đã thay bằng tuần này, “History” thêm tuần này.',
+    same_week: 'Cùng tuần đang có: đã thay số mới, không trùng dòng.',
+    older_week: 'Tuần cũ hơn tuần đang hiện trên Dashboard: chỉ cập nhật bảng “History”, Dashboard giữ tuần mới nhất.'}[d.mode] || '';
+  m.className = 'lark-msg ok';
+  m.innerHTML = '✓ Đã chuyển tuần <b>' + esc(d.period) + '</b> lên Lark Base. ' + esc(mode) +
+    '<div class="small muted" style="margin-top:3px">' + Object.entries(d.counts).map(([k, v]) => esc(k) + ': ' + v + ' dòng').join(' · ') + '</div>' +
+    (d.url ? '<a class="btn" href="' + esc(d.url) + '" target="_blank" rel="noopener" style="margin-top:8px">Mở Lark Base ↗</a>' : '');
   if (d.url) { const a = $('#lark-link'); a.href = d.url; a.style.display = ''; }
 });
 api('api/lark').then(r => {
@@ -812,6 +821,8 @@ async function uploadAds(files) {
     if (d && d.ok) { out.push('✓ ' + esc(d.shop) + ' · <b>' + esc(d.kind_label) + '</b> · ' + dmy(d.from) + ' – ' + dmy(d.to) + ' · ' + d.campaigns + ' chiến dịch' + (d.replaced ? ' (thay file cũ)' : ''));
       (d.mismatch || []).forEach(m => out.push('<span class="warnline">⚠ Gian <b>' + esc(d.shop) + '</b> đã có file <b>' + esc(m.kind_label) + '</b> kỳ <b>' + dmy(m.from) + ' – ' + dmy(m.to) +
         '</b>, khác kỳ file vừa tải (' + dmy(d.from) + ' – ' + dmy(d.to) + ') → 2 file KHÔNG được gộp chung. Hãy xuất lại 2 file trên Shopee với cùng khoảng ngày rồi tải lên.</span>'));
+      if (d.lark_note && d.lark_note !== 'chưa bật Lark Base') out.push('<span class="warnline">⚠ Lark Base: ' + esc(d.lark_note) + '. Xuất lại file đúng thứ 2 – Chủ nhật để tự cập nhật lên Lark.</span>');
+      else if (!d.lark_note) out.push('<span class="small muted">↳ Đang tự cập nhật gian ' + esc(d.shop) + ' lên Lark Base (khoảng 1–2 phút).</span>');
       adsPeriod = d.from + '|' + d.to; }
     else out.push('<span style="color:var(--bad)">✗ ' + esc((d && d.error) || f.name + ': lỗi tải lên') + '</span>');
   }
