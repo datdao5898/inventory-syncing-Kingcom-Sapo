@@ -437,8 +437,9 @@ input.sm-in { width:96px; }
 
       <h3>File Excel gồm gì</h3>
       <ul>
-        <li><b>Tổng Quan</b> – trình bày như file mẫu sếp gửi; mỗi gian Shopee 1 dòng + dòng Tổng: saleman, tổng đơn, doanh thu, AOV, bán chạy nhất, thương hiệu, chi phí QC Sản phẩm / Shop, đơn và doanh số QC, CPO, tỷ trọng đơn / DT QC, ROAS, ACOS, TACOS, CTR, CR, đánh giá.</li>
-        <li><b>Chi Tiết</b> – chi tiết từng sản phẩm, QC Shop và từ khóa (khi đã tải file QC cùng kỳ), có thêm giỏ hàng và chuyển đổi trực tiếp.</li>
+        <li><b>Tổng Quan</b> – trình bày như file mẫu sếp gửi; mỗi gian Shopee 1 dòng + dòng Tổng: saleman, tổng đơn, doanh thu, AOV, chi phí QC, đơn và doanh số QC, CPO, tỷ trọng đơn / DT QC, ROAS, ACOS, TACOS; kèm biểu đồ tròn tỷ trọng doanh thu theo gian.</li>
+        <li><b>Chi Tiết Bổ Sung</b> – các cột bổ sung của tool: chi phí QC Sản phẩm / Shop, hiển thị, click, CTR, CR, TACOS SP chạy QC, bán chạy nhất, thương hiệu, đánh giá tự động.</li>
+        <li><b>Chi Tiết</b> – chi tiết từng sản phẩm, QC Shop và từ khóa (khi đã tải file QC cùng kỳ), có thêm giỏ hàng và chuyển đổi trực tiếp; cuối sheet có biểu đồ tròn chi phí QC và doanh số QC theo gian.</li>
         <li><b>Top Sell</b> – mỗi gian 1 khối Top 10 sản phẩm bán chạy (theo số lượng), in đậm = bán ≥ 30 cái.</li>
         <li><b>Thương hiệu</b> – thương hiệu bán chạy theo số lượng (tất cả gian và từng gian).</li>
       </ul>
@@ -1245,19 +1246,24 @@ function setupAdsCols() {
 }
 
 /* ---------- popup Tai Excel: chon sheet + cot (luu theo trinh duyet; Lark Base khong doi) ---------- */
-const XL_PIE = 'Biểu đồ tròn tỷ trọng doanh thu';
-const XL_NOTE = {'Chi Tiết': 'chỉ có khi đã tải file Quảng cáo Shopee cùng kỳ', 'Tổng Quan': 'mỗi gian 1 dòng + dòng Tổng'};
+// Bieu do theo sheet: khoa gui len server -> nhan
+const XL_PIE = {'Tổng Quan': ['pie', 'Biểu đồ tròn tỷ trọng doanh thu'], 'Chi Tiết': ['pie_ads', 'Biểu đồ tròn chi phí QC + doanh số QC theo gian']};
+const XL_NOTE = {'Chi Tiết': 'chỉ có khi đã tải file Quảng cáo Shopee cùng kỳ', 'Tổng Quan': 'mỗi gian 1 dòng + dòng Tổng',
+  'Chi Tiết Bổ Sung': 'các cột bổ sung của tool, tách từ Tổng Quan'};
+const XL_OLD_SHEETS = ['Tổng Quan', 'Chi Tiết', 'Top Sell', 'Thương hiệu'];  // lua chon luu truoc khi co sheet moi
 let xlOpts = null;
 const xlLoad = () => { try { return JSON.parse(localStorage.getItem('xlsx-sel') || '{}'); } catch (e) { return {}; } };
 function xlRender() {
-  const sel = xlLoad(), sheets = sel.sheets || xlOpts.map(o => o.sheet), hide = sel.hide || {};
+  const sel = xlLoad(), hide = sel.hide || {}, known = sel.known || XL_OLD_SHEETS;
+  // sheet moi them sau lan luu truoc -> mac dinh tick
+  const isOn = s => !sel.sheets || sel.sheets.includes(s) || !known.includes(s);
   $('#xl-body').innerHTML = xlOpts.map((o, si) => {
-    const fixed = new Set(o.fixed), on = sheets.includes(o.sheet);
+    const fixed = new Set(o.fixed), on = isOn(o.sheet), pie = XL_PIE[o.sheet];
     const cols = o.cols.map(c => fixed.has(c)
       ? '<label class="fixed" title="Cột bắt buộc"><input type="checkbox" checked disabled>' + esc(c) + '</label>'
       : '<label><input type="checkbox" data-col="' + esc(c) + '"' + ((hide[o.sheet] || []).includes(c) ? '' : ' checked') + '>' + esc(c) + '</label>').join('');
-    const extra = o.sheet === 'Tổng Quan'
-      ? '<label class="extra"><input type="checkbox" data-pie="1"' + (sel.pie === false ? '' : ' checked') + '>📊 ' + XL_PIE + '</label>' : '';
+    const extra = pie
+      ? '<label class="extra"><input type="checkbox" data-pie="' + pie[0] + '"' + (sel[pie[0]] === false ? '' : ' checked') + '>📊 ' + pie[1] + '</label>' : '';
     return '<div class="xl-sheet' + (on ? '' : ' off') + '" data-si="' + si + '"><div class="head">' +
       '<label><input type="checkbox" data-sheet="1"' + (on ? ' checked' : '') + '>Sheet “' + esc(o.sheet) + '”</label>' +
       '<span class="n"></span>' + (XL_NOTE[o.sheet] ? '<span class="small muted">· ' + XL_NOTE[o.sheet] + '</span>' : '') +
@@ -1267,14 +1273,14 @@ function xlRender() {
   xlCount();
 }
 function xlRead() {
-  const sel = {sheets: [], hide: {}, pie: true};
+  const sel = {sheets: [], hide: {}, known: xlOpts.map(o => o.sheet)};
   document.querySelectorAll('#xl-body .xl-sheet').forEach(box => {
     const o = xlOpts[box.dataset.si];
     if (box.querySelector('[data-sheet]').checked) sel.sheets.push(o.sheet);
     const off = [...box.querySelectorAll('[data-col]')].filter(cb => !cb.checked).map(cb => cb.dataset.col);
     if (off.length) sel.hide[o.sheet] = off;
     const pie = box.querySelector('[data-pie]');
-    if (pie) sel.pie = pie.checked;
+    if (pie) sel[pie.dataset.pie] = pie.checked;
   });
   return sel;
 }

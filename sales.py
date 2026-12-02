@@ -365,10 +365,13 @@ class XL:
             ws.row_dimensions[k].height = 26
 
 
-XLSX_SHEETS = ["Tổng Quan", "Chi Tiết", "Top Sell", "Thương hiệu"]
+XLSX_SHEETS = ["Tổng Quan", "Chi Tiết Bổ Sung", "Chi Tiết", "Top Sell", "Thương hiệu"]
 # Cot luon co (khong cho bo khi chon cot xuat Excel)
-XLSX_FIXED = {"Tổng Quan": {"Gian hàng"}, "Chi Tiết": {"Gian hàng", "Tên chiến dịch"},
+XLSX_FIXED = {"Tổng Quan": {"Gian hàng"}, "Chi Tiết Bổ Sung": {"Gian hàng"}, "Chi Tiết": {"Gian hàng", "Tên chiến dịch"},
               "Top Sell": {"Tên Sản Phẩm"}, "Thương hiệu": {"Gian hàng", "Thương hiệu"}}
+# tracker_table: cot 0..14 = sheet Tong Quan (dung file mau); cot 15+ (nhom CHI TIET BO SUNG) -> sheet Chi Tiet Bo Sung
+TRACKER_MAIN = 15
+EXTRA_IDX = lambda n: [0, 1] + list(range(TRACKER_MAIN, n))  # Gian hang, Saleman + cot bo sung
 
 
 class Pick:
@@ -388,19 +391,22 @@ class Pick:
 
 def xlsx_options():
     """Danh sach sheet + cot cho popup chon truoc khi tai Excel."""
-    tables = [("Tổng Quan", tracker_table({"shops": []}, {})[0]), ("Chi Tiết", ads_table({"shops": []})[0]),
-              ("Top Sell", TOP_COLS), ("Thương hiệu", BRAND_COLS)]
+    tc = tracker_table({"shops": []}, {})[0]
+    tables = [("Tổng Quan", tc[:TRACKER_MAIN]), ("Chi Tiết Bổ Sung", [tc[i] for i in EXTRA_IDX(len(tc))]),
+              ("Chi Tiết", ads_table({"shops": []})[0]), ("Top Sell", TOP_COLS), ("Thương hiệu", BRAND_COLS)]
     return [{"sheet": s, "cols": [c[0] for c in cols], "fixed": sorted(XLSX_FIXED[s])} for s, cols in tables]
 
 
 def to_xlsx(report, ads_analysis=None, sel=None):
     """Excel chi gian Shopee, trinh bay theo file mau FORM_REPORT_SHOPEE_ADS_MAU:
-    1. Tong Quan: moi gian 1 dong (thong tin gian / hieu qua kinh doanh / hieu qua Shopee Ads / chi tiet bo sung) + dong Tong
+    1. Tong Quan: moi gian 1 dong (thong tin gian / hieu qua kinh doanh / hieu qua Shopee Ads) + dong Tong
        + bieu do tron ty trong doanh thu theo gian
-    2. Chi Tiet: tung san pham, QC Shop, tu khoa (khi co file Quang cao Shopee cung ky)
-    3. Top Sell: moi gian 1 khoi Top 10 san pham ban chay (theo so luong)
-    4. Thuong hieu: thuong hieu ban chay tat ca gian + tung gian
-    sel (tu popup): {"sheets": [ten sheet], "hide": {sheet: [ten cot bo]}, "pie": bool}; None = day du."""
+    2. Chi Tiet Bo Sung: cac cot bo sung cua tool (truoc day la nhom cuoi cua Tong Quan)
+    3. Chi Tiet: tung san pham, QC Shop, tu khoa (khi co file Quang cao Shopee cung ky) + bieu do chi phi / doanh so QC theo gian
+    4. Top Sell: moi gian 1 khoi Top 10 san pham ban chay (theo so luong)
+    5. Thuong hieu: thuong hieu ban chay tat ca gian + tung gian
+    sel (tu popup): {"sheets": [ten sheet], "hide": {sheet: [ten cot bo]}, "pie": bool (Tong Quan),
+    "pie_ads": bool (Chi Tiet)}; None = day du."""
     import ads
     from openpyxl import Workbook
     sel = sel or {}
@@ -415,8 +421,10 @@ def to_xlsx(report, ads_analysis=None, sel=None):
     ad_shops = ads.by_shop(ads_analysis) if ads_analysis and ads_analysis.get("has_sales") else {}
     if "Tổng Quan" in sheets:
         tracker_sheet(wb.create_sheet("Tổng Quan"), report, ad_shops, x, period, pick, sel.get("pie", True))
+    if "Chi Tiết Bổ Sung" in sheets:
+        extra_sheet(wb.create_sheet("Chi Tiết Bổ Sung"), report, ad_shops, x, period, pick)
     if ad_shops and "Chi Tiết" in sheets:
-        ads_sheet(wb.create_sheet("Chi Tiết"), ads_analysis, x, period, pick)
+        ads_sheet(wb.create_sheet("Chi Tiết"), ads_analysis, x, period, pick, sel.get("pie_ads", True))
     names = brand_names(report["all_products"])
     if "Top Sell" in sheets:
         top_sheet(wb.create_sheet("Top Sell"), report, x, names, period, pick)
@@ -521,31 +529,45 @@ TRACKER_GROUPS = [("THÔNG TIN GIAN HÀNG", SLATE), ("HIỆU QUẢ KINH DOANH T�
                   ("HIỆU QUẢ SHOPEE ADS (QUẢNG CÁO)", TEAL), ("CHI TIẾT BỔ SUNG (TOOL)", SLATE)]
 
 
-def tracker_sheet(ws, report, ad_shops, x, period, pick=None, pie=True):
-    """Sheet Tong Quan (file mau) + cac cot bo sung cua tool o nhom cuoi + bieu do tron doanh thu theo gian."""
-    all_cols, all_rows, all_total = tracker_table(report, ad_shops)
-    p = pick("Tổng Quan", all_cols) if pick else Pick(all_cols)
-    cols, rows, total = p.cols, [p.row(v) for v in all_rows], p.row(all_total)
+def _tracker_block(ws, x, title, period, cols_rows_total, idx, group_of, pick_name, pick):
+    """Ghi bang theo dang Tong Quan (tieu de, ky, nhom cot, tieu de cot, dong gian, dong Tong) cho cac cot idx
+    cua tracker_table. group_of(chi so cot goc) -> chi so TRACKER_GROUPS. Tra ve so dong gian."""
+    all_cols, all_rows, all_total = cols_rows_total
+    sub = lambda v: [v[i] for i in idx]
+    base = sub(all_cols)
+    p = pick(pick_name, base) if pick else Pick(base)
+    cols, rows, total = p.cols, [p.row(sub(v)) for v in all_rows], p.row(sub(all_total))
     n = len(cols)
-    x.bar(ws, 1, "TỔNG DOANH THU CÁC SÀN THƯƠNG MẠI ĐIỆN TỬ", n, size=17, height=39)
+    x.bar(ws, 1, title, n, size=17, height=39)
     x.info(ws, 2, n, "Kỳ báo cáo (Tuần):", period,
            "Nguồn: đơn hàng Sapo (không tính đơn huỷ, đã trừ tiền hoàn) + file Quảng cáo Shopee cùng kỳ. Chỉ gian Shopee.")
-    spans = []  # nhom cot (cot 0-2 / 3-5 / 6-14 / 15+), dem lai theo cac cot duoc chon
-    for i in p.keep:
-        g = 0 if i < 3 else 1 if i < 6 else 2 if i < 15 else 3
+    spans = []  # nhom cot, dem lai theo cac cot duoc chon
+    for k in p.keep:
+        g = group_of(idx[k])
         if spans and spans[-1][0] == g:
             spans[-1][1] += 1
         else:
             spans.append([g, 1])
-    x.groups(ws, 4, [(TRACKER_GROUPS[g][0], k, TRACKER_GROUPS[g][1]) for g, k in spans])
+    x.groups(ws, 4, [(TRACKER_GROUPS[g][0], c, TRACKER_GROUPS[g][1]) for g, c in spans])
     x.header(ws, 5, cols)
     shop_style = p.styles({0: {"font": x.font(bold=True, color=BLUE)}, 1: {"font": x.font(color=MUTED)}})
     for k, v in enumerate(rows):
         x.row(ws, 6 + k, cols, v, zebra=k % 2 == 1, height=34, styles=shop_style)
     x.row(ws, 6 + len(rows), cols, total, total=True)
-    notes_row = 8 + len(rows)
+    ws.freeze_panes = "B6"
+    ws.sheet_view.zoomScale = 110
+    return len(rows)
+
+
+def tracker_sheet(ws, report, ad_shops, x, period, pick=None, pie=True):
+    """Sheet Tong Quan (dung cot file mau) + bieu do tron doanh thu theo gian. Cot bo sung cua tool: extra_sheet."""
+    data = tracker_table(report, ad_shops)
+    nrows = _tracker_block(ws, x, "TỔNG DOANH THU CÁC SÀN THƯƠNG MẠI ĐIỆN TỬ", period, data, list(range(TRACKER_MAIN)),
+                           lambda i: 0 if i < 3 else 1 if i < 6 else 2, "Tổng Quan", pick)
+    notes_row = 8 + nrows
     if pie:  # bieu do ngay duoi bang, bang chu thich cong thuc day xuong duoi
-        notes_row = revenue_pie(ws, x, notes_row, [(v[0], v[4]) for v in all_rows]) + 2
+        notes_row = pie_block(ws, x, notes_row, [(v[0], v[4]) for v in data[1]],
+                              "TỶ TRỌNG DOANH THU THEO GIAN HÀNG", "Doanh thu (đ)") + 2
     x.notes(ws, notes_row, 15, [
         "Giá trị đơn hàng bình quân (AOV) = Tổng doanh thu / Số lượng đơn hàng.",
         "ROAS (Return on Ad Spend) = Doanh thu từ Shopee Ads / Ngân sách quảng cáo (chỉ số càng cao càng tốt).",
@@ -553,17 +575,29 @@ def tracker_sheet(ws, report, ad_shops, x, period, pick=None, pie=True):
         "Tỷ trọng DT Ads (%) = Doanh thu từ Shopee Ads / Tổng doanh thu toàn gian hàng.  Tỷ trọng đơn hàng từ Ads = Đơn hàng từ Ads / Tổng số đơn.",
         "CPO (Cost Per Order) – chi phí quảng cáo trên mỗi đơn hàng = Tổng chi phí Shopee Ads / Số đơn hàng từ Ads.",
         "TACOS (Total Advertising Cost Of Sales) = Chi phí Shopee Ads / Tổng doanh thu gian hàng.",
-        "TACOS SP chạy QC = chi phí QC Sản phẩm / doanh thu Sapo của các SP chạy QC (công thức Yu, tốt 8–12%; dùng cho đánh giá tự động).",
         "Doanh thu, số đơn: đơn Sapo, không tính đơn huỷ, đã trừ tiền hoàn. Số liệu quảng cáo theo file Shopee (chưa trừ huỷ, hoàn).",
         "Dòng Tổng: các tỷ lệ quảng cáo chỉ tính trên những gian đã có file Quảng cáo Shopee cùng kỳ.",
+        "Các chỉ số bổ sung của tool (chi phí QC Sản phẩm / Shop, hiển thị, click, CTR, CR, TACOS SP chạy QC, bán chạy, đánh giá tự động): xem sheet “Chi Tiết Bổ Sung”.",
     ])
-    ws.freeze_panes = "B6"
-    ws.sheet_view.zoomScale = 110
 
 
-def revenue_pie(ws, x, r0, shops, top=10):
-    """Bang + bieu do tron ty trong doanh thu theo gian (10 gian lon nhat + "Các gian khác", giong trang web),
-    bat dau o dong r0. Tra ve dong cuoi da dung (r0 - 2 neu khong co doanh thu)."""
+def extra_sheet(ws, report, ad_shops, x, period, pick=None):
+    """Sheet Chi Tiet Bo Sung: nhom cot CHI TIET BO SUNG (TOOL) tach ra tu Tong Quan."""
+    data = tracker_table(report, ad_shops)
+    nrows = _tracker_block(ws, x, "CHI TIẾT BỔ SUNG (TOOL) – CÁC GIAN SHOPEE", period, data, EXTRA_IDX(len(data[0])),
+                           lambda i: 0 if i < 3 else 3, "Chi Tiết Bổ Sung", pick)
+    x.notes(ws, 8 + nrows, 10, [
+        "Chi phí QC Sản phẩm / Shop: tách theo 2 loại file Quảng cáo Shopee (Quảng cáo Sản phẩm, Quảng cáo Shop).",
+        "CTR = Lượt click / Lượt hiển thị.  CR = Đơn hàng từ Ads / Lượt click.",
+        "TACOS SP chạy QC = chi phí QC Sản phẩm / doanh thu Sapo của các SP chạy QC (công thức Yu, tốt 8–12%; dùng cho đánh giá tự động).",
+        f"Bán chạy nhất, thương hiệu bán chạy: xếp theo số lượng bán (không tính đơn huỷ, đã trừ hoàn). Số SP bán ≥ {TOP_QTY} cái: số sản phẩm đạt mốc trong kỳ.",
+        "Đánh giá tự động: theo ngưỡng TACOS, ROAS, CTR, CR (xem trang Doanh thu sàn).",
+    ])
+
+
+def pie_block(ws, x, r0, shops, title, value_label, top=10, anchor_col="E"):
+    """Bang + bieu do tron ty trong theo gian (10 gian lon nhat + "Các gian khác", giong trang web),
+    bat dau o dong r0. Tra ve dong cuoi da dung (r0 - 2 neu khong co so lieu)."""
     from openpyxl.chart import PieChart, Reference
     from openpyxl.chart.label import DataLabelList
     items = sorted(((s, v) for s, v in shops if v and v > 0), key=lambda t: -t[1])
@@ -574,8 +608,8 @@ def revenue_pie(ws, x, r0, shops, top=10):
     if rest:
         data.append(("Các gian khác", rest))
     total = sum(v for _, v in data)
-    x.bar(ws, r0, "TỶ TRỌNG DOANH THU THEO GIAN HÀNG", 3, size=11, height=28)
-    cols = [("Gian hàng", None, 0, "left", BLUE), ("Doanh thu (đ)", MONEY, 0, "right", BLUE), ("Tỷ trọng", PCT, 0, "right", BLUE)]
+    x.bar(ws, r0, title, 3, size=11, height=28)
+    cols = [("Gian hàng", None, 0, "left", BLUE), (value_label, MONEY, 0, "right", BLUE), ("Tỷ trọng", PCT, 0, "right", BLUE)]
     for i, (h, *_rest) in enumerate(cols, 1):
         c = ws.cell(r0 + 1, i, h)
         c.fill, c.font, c.border = x.fill(BLUE), x.font(bold=True, color="FFFFFF"), x.box
@@ -589,7 +623,7 @@ def revenue_pie(ws, x, r0, shops, top=10):
         ws.column_dimensions[letter].width = max(ws.column_dimensions[letter].width or 0, w)
 
     chart = PieChart()
-    chart.title = "Tỷ trọng doanh thu theo gian hàng"
+    chart.title = title.capitalize()
     chart.add_data(Reference(ws, min_col=2, min_row=r0 + 1, max_row=last), titles_from_data=True)
     chart.set_categories(Reference(ws, min_col=1, min_row=r0 + 2, max_row=last))
     chart.dataLabels = DataLabelList()
@@ -598,7 +632,7 @@ def revenue_pie(ws, x, r0, shops, top=10):
     chart.dataLabels.showLeaderLines = True
     chart.legend.position = "r"
     chart.height, chart.width = 10, 18  # cm
-    ws.add_chart(chart, f"E{r0}")
+    ws.add_chart(chart, f"{anchor_col}{r0}")
     return max(last + 1, r0 + 20)  # bieu do cao ~20 dong
 
 
@@ -642,8 +676,9 @@ def ads_table(a):
     return cols, out
 
 
-def ads_sheet(ws, a, x, period, pick=None):
-    """Sheet Chi Tiet (file mau): tung san pham / QC Shop / tu khoa, moi gian ket thuc bang dong Tong gian."""
+def ads_sheet(ws, a, x, period, pick=None, pie=True):
+    """Sheet Chi Tiet (file mau): tung san pham / QC Shop / tu khoa, moi gian ket thuc bang dong Tong gian.
+    pie: them 2 bieu do tron (chi phi QC, doanh so QC theo gian) duoi cung."""
     T = a["thresholds"]
     all_cols, shops = ads_table(a)
     p = pick("Chi Tiết", all_cols) if pick else Pick(all_cols)
@@ -673,6 +708,11 @@ def ads_sheet(ws, a, x, period, pick=None):
         f"TACOS = chi phí QC / doanh thu Sapo của SKU đã gán (tốt: {T['tacos_low']:g}–{T['tacos_high']:g}%); riêng Quảng cáo Shop chia cho doanh thu cả gian.",
         "Doanh số QC lấy theo Shopee (chưa trừ huỷ, hoàn); doanh thu Sapo đã trừ.",
     ])
+    if pie:  # dong Tong tung gian: cot 5 = Doanh so, 6 = Chi phi (ads_table)
+        r = pie_block(ws, x, r + 9, [(s["shop"], t[6]) for s, _, t in shops],
+                      "TỶ TRỌNG CHI PHÍ QUẢNG CÁO THEO GIAN HÀNG", "Chi phí QC (đ)")
+        pie_block(ws, x, r + 3, [(s["shop"], t[5]) for s, _, t in shops],
+                  "TỶ TRỌNG DOANH SỐ TỪ QUẢNG CÁO THEO GIAN HÀNG", "Doanh số QC (đ)")
     ws.freeze_panes = "D5"
 
 
