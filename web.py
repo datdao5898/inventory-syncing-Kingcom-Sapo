@@ -125,12 +125,15 @@ JOBS = {
     "preview": ("Kiểm tra tồn kho", lambda keys: sync.run_sync(apply=False, sites=keys)),
     "apply": ("Cập nhật lên Haravan", lambda keys: sync.run_sync(apply=True, sites=keys)),
     "auto": ("Tự động cập nhật", lambda keys: sync.run_sync(apply=True, sites=keys)),
+    "zero": ("Đưa tồn về 0 (SP không khớp Sapo)", lambda keys: sync.run_sync(apply=True, sites=keys, zero=True)),
 }
 
 
 def result_message(name, total):
     if name == "check":
         return "Kết nối Sapo và Haravan bình thường"
+    if name == "zero":
+        return f"Đã đưa {total} dòng tồn về 0" if total else "Không có sản phẩm không khớp Sapo nào còn tồn"
     if not total:
         return "Tồn kho đã khớp, không có gì thay đổi"
     if name == "preview":
@@ -167,7 +170,7 @@ def start_job(name, keys):
                     state.last_error.pop(site.key, None)
                     entry["message"] = result_message(name, r)
                     if isinstance(r, int):
-                        entry.update(total=r, applied=name in ("apply", "auto"),
+                        entry.update(total=r, applied=name in ("apply", "auto", "zero"),
                                      report=load_json(site.last_run_file, {}).get("report"))
                 state.add_history(entry)
             cleanup_reports()
@@ -365,7 +368,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json({"ok": False, "error": "File quá lớn (tối đa 20 MB)"}, 413)
             return
         body = json.loads(self.rfile.read(length) or b"{}")
-        if path.startswith("/api/run/") and path.rsplit("/", 1)[1] in ("check", "preview", "apply"):
+        if path.startswith("/api/run/") and path.rsplit("/", 1)[1] in ("check", "preview", "apply", "zero"):
             job = path.rsplit("/", 1)[1]
             # Kiem tra ket noi: tat ca cac web; kiem tra / cap nhat ton: web dang xem
             ok = start_job(job, sync.site_keys() if job == "check" else [self.site().key])

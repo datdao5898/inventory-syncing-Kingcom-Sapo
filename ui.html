@@ -312,7 +312,8 @@ pre { background:#fafafa; color:var(--text2); border:1px solid var(--line); bord
     <div class="grid g-kpi" id="cmp-kpis" style="grid-template-columns:repeat(4, minmax(0,1fr))"></div>
     <div class="card">
       <div class="card-h"><div><h2 id="cmp-title"></h2><p>Những sản phẩm này <b>không được đồng bộ tự động</b> vì mã SKU hai bên không khớp · Dữ liệu lúc <b id="cmp-at">...</b></p></div>
-        <button id="cmp-csv"><svg class="i"><use href="#i-down"/></svg>Tải Excel</button></div>
+        <div class="row" style="gap:8px"><button id="cmp-csv"><svg class="i"><use href="#i-down"/></svg>Tải Excel</button>
+        <button data-run="zero" style="color:var(--bad);border-color:var(--bad)" title="Đưa tồn trên web về 0 cho mọi sản phẩm không có SKU hoặc SKU không có trên Sapo. Sẽ hỏi lại trước khi chạy.">Đưa tồn về 0</button></div></div>
       <div class="tip-box" id="cmp-tip"></div>
       <div class="row">
         <input type="search" id="cmp-q" placeholder="Tìm tên sản phẩm hoặc mã SKU...">
@@ -485,6 +486,17 @@ async function run(job) {
       '<p class="small muted">Mẹo: bấm "Kiểm tra tồn kho" trước để xem danh sách thay đổi.</p>', 'Cập nhật ngay');
     if (!ok) return;
   }
+  if (job === 'zero') {
+    const inStock = k => compare && compare[k] ? compare[k].filter(r => r.stock.some(s => s > 0)).length : null;
+    const a = inStock('haravan_only'), b = inStock('haravan_no_sku');
+    const ok = await ask('Đưa tồn về 0 trên web ' + siteName() + '?',
+      '<p>Hệ thống sẽ lấy dữ liệu <b>mới nhất</b> từ Sapo và Haravan, rồi đặt tồn trên web <b>' + esc(siteName()) + '</b> = <b>0</b> (cả kho Hà Nội và HCM) cho:</p>' +
+      '<ul><li>Sản phẩm có SKU <b>không tồn tại trên Sapo</b>' + (a !== null ? ' — đang còn hàng: <b>' + fmt(a) + '</b>' : '') + '</li>' +
+      '<li>Sản phẩm <b>chưa điền SKU</b>' + (b !== null ? ' — đang còn hàng: <b>' + fmt(b) + '</b>' : '') + '</li></ul>' +
+      '<p>Khách sẽ thấy <b>hết hàng</b> và không đặt / thanh toán online được. Muốn bán lại: điền đúng SKU Sapo cho sản phẩm, lần đồng bộ sau tồn tự lên theo Sapo.</p>' +
+      '<p class="small muted">Số lượng ở trên theo lần kiểm tra lúc ' + esc(compare && compare.generated_at || '?') + '; số thực tế có thể chênh một chút.</p>', 'Đưa về 0');
+    if (!ok) return;
+  }
   const r = await api('api/run/' + job + qs(), {method: 'POST'});
   if (r.status === 409) toast('Hệ thống đang chạy việc khác, vui lòng đợi xong rồi bấm lại.');
   refresh();
@@ -550,8 +562,8 @@ function renderKpis() {
     kpi('#tong-quan', 'swap', 'Thay đổi chờ cập nhật', pending, lr && lr.applied ? 'Vừa cập nhật ' + fmt(lr.total) : 'Chưa đẩy lên Haravan', pill) +
     kpi('#tong-quan', 'check', 'SKU đang đồng bộ', c ? fmt(c.matched) : dash, 'Có ở cả Sapo và Haravan') +
     kpi('#san-pham:sapo_only', 'box', 'Có trên Sapo, chưa lên web', c ? fmt(c.sapo_only) : dash, 'SKU chưa có trên Haravan') +
-    kpi('#san-pham:haravan_only', 'web', 'Có trên web, thiếu Sapo', c ? fmt(c.haravan_only) : dash, c && c.zero_on ? 'Tồn web tự về 0' : 'Không được cập nhật tồn') +
-    kpi('#san-pham:haravan_no_sku', 'tag', 'Web chưa điền SKU', c ? fmt(c.no_sku) : dash, c && c.zero_on ? 'Tồn web tự về 0 · cần điền SKU' : 'Cần bổ sung mã SKU');
+    kpi('#san-pham:haravan_only', 'web', 'Có trên web, thiếu Sapo', c ? fmt(c.haravan_only) : dash, 'Không được cập nhật tồn') +
+    kpi('#san-pham:haravan_no_sku', 'tag', 'Web chưa điền SKU', c ? fmt(c.no_sku) : dash, 'Cần bổ sung mã SKU');
   const issues = c ? c.sapo_only + c.haravan_only + c.no_sku : 0;
   $('#nav-badge').style.display = issues ? '' : 'none'; $('#nav-badge').textContent = fmt(issues);
 }
@@ -711,9 +723,9 @@ const CMP = {
   sapo_only: {label: 'Có trên Sapo, chưa lên web', ic: 'box', src: 'sapo',
     tip: '<b>Là gì:</b> sản phẩm có trong kho Sapo nhưng web Haravan chưa có sản phẩm nào mang mã SKU này. <b>Cần làm:</b> nếu muốn bán trên web, tạo sản phẩm trên Haravan (hoặc sửa SKU sản phẩm sẵn có) cho <b>trùng mã SKU</b> với Sapo. Số tồn hiển thị là tồn trên Sapo.'},
   haravan_only: {label: 'Có trên web, thiếu Sapo', ic: 'web', src: 'haravan',
-    tip: '<b>Là gì:</b> sản phẩm trên web Haravan mang mã SKU không tồn tại trên Sapo. Mỗi lần đồng bộ, tồn trên web của các sản phẩm này <b>tự đưa về 0</b> (khách không đặt/thanh toán online được). <b>Cần làm:</b> sửa SKU trên Haravan cho đúng mã Sapo, hoặc ẩn sản phẩm nếu không còn bán. Số tồn hiển thị là tồn trên Haravan.'},
+    tip: '<b>Là gì:</b> sản phẩm trên web Haravan mang mã SKU không tồn tại trên Sapo. Tồn trên web <b>không được cập nhật</b> (có thể bán khi đã hết hàng); bấm nút <b>"Đưa tồn về 0"</b> để chặn khách đặt/thanh toán online. <b>Cần làm:</b> sửa SKU trên Haravan cho đúng mã Sapo, hoặc ẩn sản phẩm nếu không còn bán. Số tồn hiển thị là tồn trên Haravan.'},
   haravan_no_sku: {label: 'Web chưa điền SKU', ic: 'tag', src: 'haravan',
-    tip: '<b>Là gì:</b> sản phẩm trên Haravan để trống mã SKU nên không thể đồng bộ; mỗi lần đồng bộ, tồn trên web <b>tự đưa về 0</b> (khách không đặt/thanh toán online được). <b>Cần làm:</b> mở sản phẩm trên Haravan, điền SKU giống hệt mã trên Sapo.'},
+    tip: '<b>Là gì:</b> sản phẩm trên Haravan để trống mã SKU nên không thể đồng bộ; bấm nút <b>"Đưa tồn về 0"</b> để chặn khách đặt/thanh toán online. <b>Cần làm:</b> mở sản phẩm trên Haravan, điền SKU giống hệt mã trên Sapo.'},
   haravan_dupes: {label: 'SKU trùng trên web', ic: 'swap', src: 'haravan',
     tip: '<b>Là gì:</b> nhiều sản phẩm trên Haravan dùng chung 1 mã SKU, tất cả sẽ hiện cùng một số tồn. <b>Cần làm:</b> nếu đúng là cùng 1 món hàng bán ở nhiều trang (ví dụ phụ kiện kèm combo) thì giữ nguyên; nếu đặt nhầm mã thì sửa lại.'},
 };

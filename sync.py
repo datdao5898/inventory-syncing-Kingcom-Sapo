@@ -56,11 +56,6 @@ def load_env(path):
             os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
 
 
-def zero_unmatched_enabled():
-    """ZERO_UNMATCHED=1 (mac dinh): variant web khong co SKU hoac SKU khong co tren Sapo -> ton ve 0."""
-    return os.environ.get("ZERO_UNMATCHED", "1").strip().lower() not in ("0", "false", "no", "off")
-
-
 def require(name):
     value = os.environ.get(name, "").strip()
     if not value:
@@ -378,8 +373,9 @@ def write_comparison(site, sapo, haravan, mapping, sapo_stock, hrv_stock, by_sku
         json.dump(data, f, ensure_ascii=False)
 
 
-def plan_site(site, mapping, sapo, sapo_stock, only_sku):
-    """Tinh cac dong can cap nhat cho 1 web, ghi bao cao + du lieu so sanh. Chua ghi gi len Haravan."""
+def plan_site(site, mapping, sapo, sapo_stock, only_sku, zero=False):
+    """Tinh cac dong can cap nhat cho 1 web, ghi bao cao + du lieu so sanh. Chua ghi gi len Haravan.
+    zero=True: KHONG dong bo theo Sapo, chi dua ton ve 0 cho variant web khong khop Sapo (nut bam tay)."""
     log.info("----- Web %s -----", site.name)
     haravan = site.haravan()
     log.info("Dang tai san pham Haravan...")
@@ -399,7 +395,7 @@ def plan_site(site, mapping, sapo, sapo_stock, only_sku):
     for sapo_loc, hrv_loc in mapping.items():
         per_sku = sapo_stock[sapo_loc]
         loc_updates = updates.setdefault(hrv_loc, [])
-        for v in hrv_variants:
+        for v in ([] if zero else hrv_variants):
             if v["sku"] not in sapo_skus or (only_sku and v["sku"] != norm_sku(only_sku)):
                 continue
             # SKU chua co ton o chi nhanh nay -> 0; ton am tren Sapo (ban vuot ton) -> 0
@@ -409,17 +405,18 @@ def plan_site(site, mapping, sapo, sapo_stock, only_sku):
                 continue
             loc_updates.append({**v, "new_qty": new_qty, "old_qty": old_qty})
 
-    # San pham tren web ma Sapo khong co SKU (hoac web chua dien SKU) -> dua ton ve 0,
-    # de khach khong dat + thanh toan online hang khong co that.
+    # San pham tren web ma Sapo khong co SKU (hoac web chua dien SKU) con ton -> nut "Dua ton ve 0"
+    # (chi chay khi bam tay), de khach khong dat + thanh toan online hang khong co that.
     unmatched = [(v, "Không có SKU" if not v["sku"] else "SKU không có trên Sapo")
                  for v in all_variants if v["sku"] not in sapo_skus]
+    unmatched_instock = sum(1 for v, _ in unmatched
+                            if any(hrv_stock.get((loc, v["variant_id"]), 0) > 0 for loc in mapping.values()))
     zeroed, oversell = 0, []
-    if zero_unmatched_enabled() and not only_sku:
+    if zero:
         ratio = len(unmatched) / max(len(all_variants), 1)
         if not sapo_skus or ratio > ZERO_UNMATCHED_MAX_RATIO:
-            log.error("BO QUA dua ton ve 0: %d/%d variant web khong khop Sapo (%.0f%% > %.0f%%) - "
-                      "nghi du lieu Sapo tai thieu, kiem tra lai", len(unmatched), len(all_variants),
-                      ratio * 100, ZERO_UNMATCHED_MAX_RATIO * 100)
+            raise RuntimeError(f"Khong dua ton ve 0: {len(unmatched)}/{len(all_variants)} variant web khong khop Sapo "
+                               f"({ratio:.0%} > {ZERO_UNMATCHED_MAX_RATIO:.0%}) - nghi du lieu Sapo tai thieu")
         else:
             for v, reason in unmatched:
                 hit = False
@@ -441,7 +438,7 @@ def plan_site(site, mapping, sapo, sapo_stock, only_sku):
     log.info("Sapo: %d SKU | Haravan: %d SKU | Khop: %d SKU | Can cap nhat: %d dong",
              len(sapo_skus), len(hrv_skus), len(sapo_skus & hrv_skus), total)
     if no_sku:
-        log.warning("Haravan: %d variant KHONG CO SKU (ton ve 0 neu bat ZERO_UNMATCHED, xem trang San pham lech nhau)", len(no_sku))
+        log.warning("Haravan: %d variant KHONG CO SKU (khong dong bo; nut 'Dua ton ve 0' tren web, xem trang San pham lech nhau)", len(no_sku))
     if hrv_dupes:
         log.warning("Haravan: %d SKU bi trung tren %d variant - moi variant deu nhan cung so ton (xem trang San pham lech nhau)",
                     len(hrv_dupes), sum(len(vs) for vs in hrv_dupes.values()))
@@ -472,14 +469,16 @@ def plan_site(site, mapping, sapo, sapo_stock, only_sku):
                    # dem theo san pham (variant) cho khop voi trang "San pham lech nhau"
                    "haravan_only": sum(len(by_sku[s]) for s in hrv_skus - sapo_skus),
                    "no_sku": len(no_sku), "dupes": len(hrv_dupes), "zeroed": zeroed,
-                   "zero_on": zero_unmatched_enabled()},
+                   "unmatched_instock": unmatched_instock},
+        "mode": "zero" if zero else "sync",
     }
     save_last_run(site, last_run)
     return {"site": site, "haravan": haravan, "updates": updates, "total": total, "last_run": last_run}
 
 
-def run_sync(apply, confirm=None, only_sku=None, sites=None):
+def run_sync(apply, confirm=None, only_sku=None, sites=None, zero=False):
     """confirm(so_dong) -> bool: neu co, hoi truoc khi cap nhat that. only_sku: chi cap nhat 1 SKU (de thu).
+    zero=True: chi dua ton ve 0 cho variant web khong co SKU / SKU khong co tren Sapo (khong dong bo thuong).
     sites: danh sach key web (mac dinh tat ca). Tai Sapo 1 lan roi xu ly tung web.
     Tra ve {key: so dong da/can cap nhat}; web bi loi -> exception (cac web khac van chay tiep)."""
     migrate_legacy_reports()
@@ -510,7 +509,7 @@ def run_sync(apply, confirm=None, only_sku=None, sites=None):
     for site in targets:
         if site.key in mappings:
             try:
-                plans.append(plan_site(site, mappings[site.key], sapo, sapo_stock, only_sku))
+                plans.append(plan_site(site, mappings[site.key], sapo, sapo_stock, only_sku, zero and not only_sku))
                 results[site.key] = plans[-1]["total"]
             except (Exception, SystemExit) as e:
                 log.error("[%s] LỖI: %s", site.name, e)
@@ -568,6 +567,8 @@ def main():
     parser.add_argument("--loop", type=float, metavar="PHUT", help="lap lai moi N phut")
     parser.add_argument("--sku", help="chi cap nhat 1 SKU (de chay thu tren 1 san pham)")
     parser.add_argument("--site", help="chi chay cho 1 web (key trong SITES, vd newlite)")
+    parser.add_argument("--zero", action="store_true",
+                        help="chi dua ton web ve 0 cho san pham khong co SKU / SKU khong co tren Sapo")
     args = parser.parse_args()
 
     sys.stdout.reconfigure(encoding="utf-8")  # console Windows mac dinh khong in duoc tieng Viet
@@ -589,7 +590,7 @@ def main():
         return
     while True:
         try:
-            results = run_sync(args.apply, only_sku=args.sku, sites=sites)
+            results = run_sync(args.apply, only_sku=args.sku, sites=sites, zero=args.zero)
             if not args.loop and any(isinstance(r, BaseException) for r in results.values()):
                 sys.exit(1)
         except Exception as e:
