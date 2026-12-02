@@ -365,27 +365,66 @@ class XL:
             ws.row_dimensions[k].height = 26
 
 
-def to_xlsx(report, ads_analysis=None):
+XLSX_SHEETS = ["Tổng Quan", "Chi Tiết", "Top Sell", "Thương hiệu"]
+# Cot luon co (khong cho bo khi chon cot xuat Excel)
+XLSX_FIXED = {"Tổng Quan": {"Gian hàng"}, "Chi Tiết": {"Gian hàng", "Tên chiến dịch"},
+              "Top Sell": {"Tên Sản Phẩm"}, "Thương hiệu": {"Gian hàng", "Thương hiệu"}}
+
+
+class Pick:
+    """Cac cot duoc chon de xuat Excel (popup Tai Excel). Lark Base khong dung, luon day du."""
+
+    def __init__(self, cols, hidden=(), fixed=()):
+        self.keep = [i for i, c in enumerate(cols) if c[0] in fixed or c[0] not in hidden]
+        self.cols = [cols[i] for i in self.keep]
+
+    def row(self, values):
+        return [values[i] for i in self.keep]
+
+    def styles(self, styles):
+        """{chi so cot goc: style} -> {chi so cot sau khi loc: style}"""
+        return {self.keep.index(i): s for i, s in (styles or {}).items() if i in self.keep}
+
+
+def xlsx_options():
+    """Danh sach sheet + cot cho popup chon truoc khi tai Excel."""
+    tables = [("Tổng Quan", tracker_table({"shops": []}, {})[0]), ("Chi Tiết", ads_table({"shops": []})[0]),
+              ("Top Sell", TOP_COLS), ("Thương hiệu", BRAND_COLS)]
+    return [{"sheet": s, "cols": [c[0] for c in cols], "fixed": sorted(XLSX_FIXED[s])} for s, cols in tables]
+
+
+def to_xlsx(report, ads_analysis=None, sel=None):
     """Excel chi gian Shopee, trinh bay theo file mau FORM_REPORT_SHOPEE_ADS_MAU:
     1. Tong Quan: moi gian 1 dong (thong tin gian / hieu qua kinh doanh / hieu qua Shopee Ads / chi tiet bo sung) + dong Tong
+       + bieu do tron ty trong doanh thu theo gian
     2. Chi Tiet: tung san pham, QC Shop, tu khoa (khi co file Quang cao Shopee cung ky)
     3. Top Sell: moi gian 1 khoi Top 10 san pham ban chay (theo so luong)
-    4. Thuong hieu: thuong hieu ban chay tat ca gian + tung gian"""
+    4. Thuong hieu: thuong hieu ban chay tat ca gian + tung gian
+    sel (tu popup): {"sheets": [ten sheet], "hide": {sheet: [ten cot bo]}, "pie": bool}; None = day du."""
     import ads
     from openpyxl import Workbook
+    sel = sel or {}
+    sheets = set(sel.get("sheets") or XLSX_SHEETS)
+    hide = {k: set(v) for k, v in (sel.get("hide") or {}).items() if isinstance(v, list)}
+    pick = lambda sheet, cols: Pick(cols, hide.get(sheet, ()), XLSX_FIXED[sheet])
     x = XL()
     d1, d2 = (datetime.strptime(report[k], "%Y-%m-%d") for k in ("from", "to"))
     period = f"{d1:%Y/%m/%d} - {d2:%Y/%m/%d}"
     wb = Workbook()
+    wb.remove(wb.active)
     ad_shops = ads.by_shop(ads_analysis) if ads_analysis and ads_analysis.get("has_sales") else {}
-    ws = wb.active
-    ws.title = "Tổng Quan"
-    tracker_sheet(ws, report, ad_shops, x, period)
-    if ad_shops:
-        ads_sheet(wb.create_sheet("Chi Tiết"), ads_analysis, x, period)
+    if "Tổng Quan" in sheets:
+        tracker_sheet(wb.create_sheet("Tổng Quan"), report, ad_shops, x, period, pick, sel.get("pie", True))
+    if ad_shops and "Chi Tiết" in sheets:
+        ads_sheet(wb.create_sheet("Chi Tiết"), ads_analysis, x, period, pick)
     names = brand_names(report["all_products"])
-    top_sheet(wb.create_sheet("Top Sell"), report, x, names, period)
-    brand_sheet(wb.create_sheet("Thương hiệu"), report, x, names, period)
+    if "Top Sell" in sheets:
+        top_sheet(wb.create_sheet("Top Sell"), report, x, names, period, pick)
+    if "Thương hiệu" in sheets:
+        brand_sheet(wb.create_sheet("Thương hiệu"), report, x, names, period, pick)
+    if not wb.sheetnames:  # vd chi chon Chi Tiet ma chua tai file QC cung ky
+        ws = wb.create_sheet("Ghi chú")
+        ws["A1"] = "Không có dữ liệu cho các sheet đã chọn (sheet Chi Tiết cần file Quảng cáo Shopee cùng kỳ)."
     buf = io.BytesIO()
     wb.save(buf)
     return fix_core_dates(buf.getvalue())
@@ -478,21 +517,36 @@ def tracker_table(report, ad_shops):
     return cols, rows, total
 
 
-def tracker_sheet(ws, report, ad_shops, x, period):
-    """Sheet Tong Quan (file mau) + cac cot bo sung cua tool o nhom cuoi."""
-    cols, rows, total = tracker_table(report, ad_shops)
+TRACKER_GROUPS = [("THÔNG TIN GIAN HÀNG", SLATE), ("HIỆU QUẢ KINH DOANH TỔNG", BLUE),
+                  ("HIỆU QUẢ SHOPEE ADS (QUẢNG CÁO)", TEAL), ("CHI TIẾT BỔ SUNG (TOOL)", SLATE)]
+
+
+def tracker_sheet(ws, report, ad_shops, x, period, pick=None, pie=True):
+    """Sheet Tong Quan (file mau) + cac cot bo sung cua tool o nhom cuoi + bieu do tron doanh thu theo gian."""
+    all_cols, all_rows, all_total = tracker_table(report, ad_shops)
+    p = pick("Tổng Quan", all_cols) if pick else Pick(all_cols)
+    cols, rows, total = p.cols, [p.row(v) for v in all_rows], p.row(all_total)
     n = len(cols)
     x.bar(ws, 1, "TỔNG DOANH THU CÁC SÀN THƯƠNG MẠI ĐIỆN TỬ", n, size=17, height=39)
     x.info(ws, 2, n, "Kỳ báo cáo (Tuần):", period,
            "Nguồn: đơn hàng Sapo (không tính đơn huỷ, đã trừ tiền hoàn) + file Quảng cáo Shopee cùng kỳ. Chỉ gian Shopee.")
-    x.groups(ws, 4, [("THÔNG TIN GIAN HÀNG", 3, SLATE), ("HIỆU QUẢ KINH DOANH TỔNG", 3, BLUE),
-                     ("HIỆU QUẢ SHOPEE ADS (QUẢNG CÁO)", 9, TEAL), ("CHI TIẾT BỔ SUNG (TOOL)", n - 15, SLATE)])
+    spans = []  # nhom cot (cot 0-2 / 3-5 / 6-14 / 15+), dem lai theo cac cot duoc chon
+    for i in p.keep:
+        g = 0 if i < 3 else 1 if i < 6 else 2 if i < 15 else 3
+        if spans and spans[-1][0] == g:
+            spans[-1][1] += 1
+        else:
+            spans.append([g, 1])
+    x.groups(ws, 4, [(TRACKER_GROUPS[g][0], k, TRACKER_GROUPS[g][1]) for g, k in spans])
     x.header(ws, 5, cols)
-    shop_style = {0: {"font": x.font(bold=True, color=BLUE)}, 1: {"font": x.font(color=MUTED)}}
+    shop_style = p.styles({0: {"font": x.font(bold=True, color=BLUE)}, 1: {"font": x.font(color=MUTED)}})
     for k, v in enumerate(rows):
         x.row(ws, 6 + k, cols, v, zebra=k % 2 == 1, height=34, styles=shop_style)
     x.row(ws, 6 + len(rows), cols, total, total=True)
-    x.notes(ws, 8 + len(rows), 15, [
+    notes_row = 8 + len(rows)
+    if pie:  # bieu do ngay duoi bang, bang chu thich cong thuc day xuong duoi
+        notes_row = revenue_pie(ws, x, notes_row, [(v[0], v[4]) for v in all_rows]) + 2
+    x.notes(ws, notes_row, 15, [
         "Giá trị đơn hàng bình quân (AOV) = Tổng doanh thu / Số lượng đơn hàng.",
         "ROAS (Return on Ad Spend) = Doanh thu từ Shopee Ads / Ngân sách quảng cáo (chỉ số càng cao càng tốt).",
         "ACOS (Advertising Cost of Sales) = Chi phí quảng cáo / Doanh thu từ Shopee Ads (chỉ số càng thấp càng tốt).",
@@ -505,6 +559,47 @@ def tracker_sheet(ws, report, ad_shops, x, period):
     ])
     ws.freeze_panes = "B6"
     ws.sheet_view.zoomScale = 110
+
+
+def revenue_pie(ws, x, r0, shops, top=10):
+    """Bang + bieu do tron ty trong doanh thu theo gian (10 gian lon nhat + "Các gian khác", giong trang web),
+    bat dau o dong r0. Tra ve dong cuoi da dung (r0 - 2 neu khong co doanh thu)."""
+    from openpyxl.chart import PieChart, Reference
+    from openpyxl.chart.label import DataLabelList
+    items = sorted(((s, v) for s, v in shops if v and v > 0), key=lambda t: -t[1])
+    if not items:
+        return r0 - 2
+    data = items[:top]
+    rest = sum(v for _, v in items[top:])
+    if rest:
+        data.append(("Các gian khác", rest))
+    total = sum(v for _, v in data)
+    x.bar(ws, r0, "TỶ TRỌNG DOANH THU THEO GIAN HÀNG", 3, size=11, height=28)
+    cols = [("Gian hàng", None, 0, "left", BLUE), ("Doanh thu (đ)", MONEY, 0, "right", BLUE), ("Tỷ trọng", PCT, 0, "right", BLUE)]
+    for i, (h, *_rest) in enumerate(cols, 1):
+        c = ws.cell(r0 + 1, i, h)
+        c.fill, c.font, c.border = x.fill(BLUE), x.font(bold=True, color="FFFFFF"), x.box
+        c.alignment = x.A(horizontal="center", vertical="center")
+    ws.row_dimensions[r0 + 1].height = 24
+    for k, (shop, v) in enumerate(data):
+        x.row(ws, r0 + 2 + k, cols, [shop, round(v), v / total], zebra=k % 2 == 1, height=22)
+    last = r0 + 1 + len(data)
+    x.row(ws, last + 1, cols, ["Tổng", round(total), 1], total=True, height=22)
+    for letter, w in (("A", 26), ("B", 17), ("C", 11)):  # cot A-C co the dang la cot hep cua bang tren
+        ws.column_dimensions[letter].width = max(ws.column_dimensions[letter].width or 0, w)
+
+    chart = PieChart()
+    chart.title = "Tỷ trọng doanh thu theo gian hàng"
+    chart.add_data(Reference(ws, min_col=2, min_row=r0 + 1, max_row=last), titles_from_data=True)
+    chart.set_categories(Reference(ws, min_col=1, min_row=r0 + 2, max_row=last))
+    chart.dataLabels = DataLabelList()
+    chart.dataLabels.showPercent = True
+    chart.dataLabels.showVal = chart.dataLabels.showCatName = chart.dataLabels.showSerName = False
+    chart.dataLabels.showLeaderLines = True
+    chart.legend.position = "r"
+    chart.height, chart.width = 10, 18  # cm
+    ws.add_chart(chart, f"E{r0}")
+    return max(last + 1, r0 + 20)  # bieu do cao ~20 dong
 
 
 def ads_table(a):
@@ -547,25 +642,27 @@ def ads_table(a):
     return cols, out
 
 
-def ads_sheet(ws, a, x, period):
+def ads_sheet(ws, a, x, period, pick=None):
     """Sheet Chi Tiet (file mau): tung san pham / QC Shop / tu khoa, moi gian ket thuc bang dong Tong gian."""
     T = a["thresholds"]
-    cols, shops = ads_table(a)
+    all_cols, shops = ads_table(a)
+    p = pick("Chi Tiết", all_cols) if pick else Pick(all_cols)
+    cols = p.cols
     n = len(cols)
     x.bar(ws, 1, "CHI TIẾT CHIẾN DỊCH QUẢNG CÁO", n, size=16, height=41)
     x.info(ws, 2, n, "Thời gian:", period, "Cột tiêu đề xanh ngọc (từ “Đơn từ QC” trở đi): chỉ số bổ sung của tool (tính cả chuyển đổi gián tiếp, ghép doanh thu Sapo).")
     x.header(ws, 4, cols, height=67)
-    kind_style = {1: {"fill": x.fill(YELLOW)}}
+    line_style = p.styles({1: {"fill": x.fill(YELLOW)}, 0: {"font": x.font(bold=True, color=BLUE)}})
     k, r = 0, 5
     for _, lines, total in shops:
         for i, (v, _kw) in enumerate(lines):
             v = list(v)
             if i:
                 v[0] = None  # file mau: ten gian chi ghi o dong dau cua gian
-            x.row(ws, r, cols, v, zebra=k % 2 == 1, height=40, styles={**kind_style, 0: {"font": x.font(bold=True, color=BLUE)}})
+            x.row(ws, r, cols, p.row(v), zebra=k % 2 == 1, height=40, styles=line_style)
             r += 1
             k += 1
-        x.row(ws, r, cols, total, total=True, height=40)
+        x.row(ws, r, cols, p.row(total), total=True, height=40)
         r += 1
         k = 0
     x.notes(ws, r + 1, 17, [
@@ -598,9 +695,10 @@ def top_blocks(report, names):
     return out
 
 
-def top_sheet(ws, report, x, names, period):
+def top_sheet(ws, report, x, names, period, pick=None):
     """Sheet Top Sell (file mau): moi gian 1 khoi Top san pham ban chay theo so luong (it nhat TOP_N, du cac SP >= TOP_QTY)."""
-    cols = TOP_COLS
+    p = pick("Top Sell", TOP_COLS) if pick else Pick(TOP_COLS)
+    cols = p.cols
     r = 2
     for b in top_blocks(report, names):
         rows, saleman = b["rows"], b["saleman"]
@@ -610,7 +708,7 @@ def top_sheet(ws, report, x, names, period):
         x.header(ws, r + 3, cols, height=39, size=11)
         for i, v in enumerate(rows):
             bold = {j: {"font": x.font(bold=True)} for j in range(len(cols))} if v[2] >= TOP_QTY else None
-            x.row(ws, r + 4 + i, cols, v, zebra=i % 2 == 1, height=26, styles=bold)
+            x.row(ws, r + 4 + i, cols, p.row(v), zebra=i % 2 == 1, height=26, styles=bold)
         if not rows:
             ws.cell(r + 4, 1, "Không có sản phẩm bán ra trong kỳ").font = x.font(italic=True, color=MUTED)
         r += 4 + max(len(rows), 1) + 2
@@ -618,7 +716,12 @@ def top_sheet(ws, report, x, names, period):
         x.font(9.5, color=MUTED, italic=True)
 
 
-def brand_sheet(ws, report, x, names, period):
+BRAND_COLS = [("Gian hàng", None, 26, "left", BLUE), ("Saleman", None, 14, "left", BLUE), ("Hạng", None, 7, "center", BLUE),
+              ("Thương hiệu", None, 20, "left", BLUE), ("Số lượng", MONEY, 12, "center", BLUE), ("Doanh thu (đ)", MONEY, 18, "right", BLUE),
+              ("Số sản phẩm", MONEY, 12, "center", BLUE)]
+
+
+def brand_sheet(ws, report, x, names, period, pick=None):
     """Thuong hieu ban chay (theo so luong) - tat ca gian Shopee + tung gian."""
     import ads
     sm, shops = ads.salesmen(), _shopee_shops(report)
@@ -627,10 +730,9 @@ def brand_sheet(ws, report, x, names, period):
         for p in prods:
             m = merged.setdefault(p["sku"].upper() or p["name"], {"name": p["name"], "qty": 0, "revenue": 0.0})
             m["qty"] += p["qty"]; m["revenue"] += p["revenue"]
-    L, C, R = "left", "center", "right"
-    cols = [("Gian hàng", None, 26, L, BLUE), ("Saleman", None, 14, L, BLUE), ("Hạng", None, 7, C, BLUE),
-            ("Thương hiệu", None, 20, L, BLUE), ("Số lượng", MONEY, 12, C, BLUE), ("Doanh thu (đ)", MONEY, 18, R, BLUE),
-            ("Số sản phẩm", MONEY, 12, C, BLUE)]
+    p = pick("Thương hiệu", BRAND_COLS) if pick else Pick(BRAND_COLS)
+    cols = p.cols
+    style = p.styles({0: {"font": x.font(bold=True, color=BLUE)}, 1: {"font": x.font(color=MUTED)}})
     x.bar(ws, 1, "THƯƠNG HIỆU BÁN CHẠY", len(cols), size=16, height=40)
     x.info(ws, 2, len(cols), "Kỳ báo cáo:", period)
     x.header(ws, 4, cols, height=40)
@@ -638,9 +740,9 @@ def brand_sheet(ws, report, x, names, period):
     blocks = [("TẤT CẢ GIAN SHOPEE", "", list(merged.values()), 10)] + [(s["shop"], ads.salesman_of(s["shop"], sm), ps, 5) for s, ps in shops]
     for label, saleman, prods, top in blocks:
         for i, b in enumerate(brand_stats(prods, top, names)):
-            x.row(ws, r, cols, [label if i == 0 else None, saleman if i == 0 else None, i + 1, b["brand"], b["qty"], round(b["revenue"]), b["products"]],
-                  zebra=i % 2 == 1, height=24,
-                  styles={0: {"font": x.font(bold=True, color=BLUE)}, 1: {"font": x.font(color=MUTED)}})
+            x.row(ws, r, cols, p.row([label if i == 0 else None, saleman if i == 0 else None, i + 1, b["brand"], b["qty"],
+                                      round(b["revenue"]), b["products"]]),
+                  zebra=i % 2 == 1, height=24, styles=style)
             r += 1
     x.notes(ws, r + 1, len(cols), ["Xếp theo số lượng bán. Thương hiệu lấy theo chữ đầu tên sản phẩm (gộp các cách viết sai)."], title="GHI CHÚ:")
     ws.freeze_panes = "A5"

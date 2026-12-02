@@ -334,13 +334,20 @@ class Handler(BaseHTTPRequestHandler):
                             "analysis": ads.analyze(start, end, report) if start and end else None})
         elif path == "/api/lark":
             self.send_json({"configured": lark_base.configured(), "url": lark_base.base_url()})
+        elif path == "/api/sales.xlsx/options":
+            self.send_json(sales.xlsx_options())
         elif path == "/api/sales.xlsx":
             r = sales_job.report
             if not r or sales_job.running:
                 self.send(404, "Chua co du lieu, hay bam Lay du lieu truoc", "text/plain; charset=utf-8")
                 return
+            try:  # ?sel={"sheets": [...], "hide": {sheet: [cot]}, "pie": bool} tu popup chon cot
+                sel = json.loads(parse_qs(urlparse(self.path).query).get("sel", ["{}"])[0])
+                sel = sel if isinstance(sel, dict) else {}
+            except ValueError:
+                sel = {}
             try:
-                data = sales.to_xlsx(r, ads.analyze(r["from"], r["to"], r))
+                data = sales.to_xlsx(r, ads.analyze(r["from"], r["to"], r), sel)
             except ImportError:
                 self.send(500, "May chu thieu thu vien openpyxl. Hay bao David Dao.", "text/plain; charset=utf-8")
                 return

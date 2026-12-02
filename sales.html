@@ -266,6 +266,27 @@ input.sm-in { width:96px; }
 .colpick-menu .foot { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-top:10px; padding-top:8px; border-top:1px solid var(--line); font-size:12px; color:var(--muted); }
 .colpick-menu .foot button { padding:3px 10px; font-size:12px; }
 
+/* popup chon sheet / cot truoc khi tai Excel */
+.xl-bg { position:fixed; inset:0; background:rgba(0,0,0,.35); z-index:50; display:none; align-items:center; justify-content:center; padding:16px; }
+.xl-bg.show { display:flex; }
+.xl-modal { background:#fff; border-radius:10px; box-shadow:0 12px 40px rgba(0,0,0,.18); width:min(760px, 100%); max-height:88vh; display:flex; flex-direction:column; }
+.xl-modal header { padding:16px 20px 10px; border-bottom:1px solid var(--line); }
+.xl-modal header h3 { margin:0; font-size:16px; } .xl-modal header p { margin:4px 0 0; font-size:12.5px; color:var(--muted); }
+.xl-body { overflow:auto; padding:6px 20px 12px; }
+.xl-sheet { border-bottom:1px solid var(--grid); padding:10px 0; }
+.xl-sheet:last-child { border-bottom:0; }
+.xl-sheet > .head { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.xl-sheet > .head label { font-weight:600; font-size:14px; display:flex; align-items:center; gap:8px; cursor:pointer; }
+.xl-sheet > .head .n { font-size:12px; color:var(--muted); }
+.xl-sheet > .head button { padding:2px 8px; font-size:12px; }
+.xl-sheet .opts { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:2px 14px; margin:8px 0 0 26px; }
+.xl-sheet .opts label { display:flex; align-items:flex-start; gap:7px; font-size:13px; color:var(--text2); padding:2px 0; cursor:pointer; }
+.xl-sheet .opts label.fixed { color:var(--faint); cursor:default; }
+.xl-sheet .opts label.extra { color:var(--text); font-weight:500; }
+.xl-sheet.off .opts { opacity:.4; pointer-events:none; }
+.xl-modal footer { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:12px 20px; border-top:1px solid var(--line); flex-wrap:wrap; }
+@media (max-width:640px) { .xl-sheet .opts { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
+
 @media (max-width:900px) {
   .kpis.k6 { grid-template-columns:repeat(3, minmax(0,1fr)); }
   .blocks { grid-template-columns:1fr; } .blk + .blk { border-left:0; border-top:1px solid var(--line); }
@@ -307,7 +328,7 @@ input.sm-in { width:96px; }
       </div>
       <button class="primary" id="run"><svg class="i"><use href="#i-search"/></svg>Lấy dữ liệu</button>
       <span class="spacer"></span>
-      <a class="btn" id="xlsx" href="api/sales.xlsx" style="display:none" title="Excel trình bày theo file mẫu FORM_REPORT_SHOPEE_ADS_MAU (chỉ gian Shopee): Tổng Quan · Chi Tiết · Top Sell · Thương hiệu"><svg class="i"><use href="#i-down"/></svg>Tải Excel</a>
+      <button id="xlsx" style="display:none" title="Excel trình bày theo file mẫu FORM_REPORT_SHOPEE_ADS_MAU (chỉ gian Shopee). Bấm để chọn sheet / cột cần xuất."><svg class="i"><use href="#i-down"/></svg>Tải Excel</button>
       <button id="lark" style="display:none" title="Đẩy tuần đang xem (phải là tuần thứ 2 – Chủ nhật) lên Lark Base “Shopee Ads Weekly Report”: bảng This Week (Dashboard) + History. Đẩy lại cùng tuần thì thay số cũ, không trùng. Thứ 2 8h tool tự đẩy tuần trước; tải file QC thì tự cập nhật gian đó."><svg class="i"><use href="#i-up"/></svg>Chuyển lên Lark Base</button>
       <a class="btn" id="lark-link" target="_blank" rel="noopener" style="display:none">Mở Lark Base ↗</a>
     </div>
@@ -456,6 +477,13 @@ input.sm-in { width:96px; }
 </div>
 <div class="tip" id="tip"></div>
 <div class="toast" id="toast"></div>
+<div class="xl-bg" id="xl-bg"><div class="xl-modal" role="dialog" aria-modal="true" aria-labelledby="xl-title">
+  <header><h3 id="xl-title">Chọn nội dung xuất Excel</h3>
+    <p>Tick sheet và cột cần có trong file. Lựa chọn được nhớ trên trình duyệt này. Không ảnh hưởng “Chuyển lên Lark Base”.</p></header>
+  <div class="xl-body" id="xl-body"></div>
+  <footer><div class="row"><button type="button" id="xl-all">Chọn tất cả</button><span class="small muted" id="xl-count"></span></div>
+    <div class="row"><button type="button" id="xl-cancel">Huỷ</button><button type="button" class="primary" id="xl-go"><svg class="i"><use href="#i-down"/></svg>Tải Excel</button></div></footer>
+</div></div>
 
 <script>
 const $ = s => document.querySelector(s);
@@ -1215,6 +1243,78 @@ function setupAdsCols() {
   ]);
   mountPicker($('#pick-adsprod'), prodTable ? [{title: 'Cột bảng sản phẩm chạy QC', set: prodSet, items: colItems(prodTable), apply: () => applyCols(prodTable, prodSet)}] : []);
 }
+
+/* ---------- popup Tai Excel: chon sheet + cot (luu theo trinh duyet; Lark Base khong doi) ---------- */
+const XL_PIE = 'Biểu đồ tròn tỷ trọng doanh thu';
+const XL_NOTE = {'Chi Tiết': 'chỉ có khi đã tải file Quảng cáo Shopee cùng kỳ', 'Tổng Quan': 'mỗi gian 1 dòng + dòng Tổng'};
+let xlOpts = null;
+const xlLoad = () => { try { return JSON.parse(localStorage.getItem('xlsx-sel') || '{}'); } catch (e) { return {}; } };
+function xlRender() {
+  const sel = xlLoad(), sheets = sel.sheets || xlOpts.map(o => o.sheet), hide = sel.hide || {};
+  $('#xl-body').innerHTML = xlOpts.map((o, si) => {
+    const fixed = new Set(o.fixed), on = sheets.includes(o.sheet);
+    const cols = o.cols.map(c => fixed.has(c)
+      ? '<label class="fixed" title="Cột bắt buộc"><input type="checkbox" checked disabled>' + esc(c) + '</label>'
+      : '<label><input type="checkbox" data-col="' + esc(c) + '"' + ((hide[o.sheet] || []).includes(c) ? '' : ' checked') + '>' + esc(c) + '</label>').join('');
+    const extra = o.sheet === 'Tổng Quan'
+      ? '<label class="extra"><input type="checkbox" data-pie="1"' + (sel.pie === false ? '' : ' checked') + '>📊 ' + XL_PIE + '</label>' : '';
+    return '<div class="xl-sheet' + (on ? '' : ' off') + '" data-si="' + si + '"><div class="head">' +
+      '<label><input type="checkbox" data-sheet="1"' + (on ? ' checked' : '') + '>Sheet “' + esc(o.sheet) + '”</label>' +
+      '<span class="n"></span>' + (XL_NOTE[o.sheet] ? '<span class="small muted">· ' + XL_NOTE[o.sheet] + '</span>' : '') +
+      '<span style="flex:1"></span><button type="button" data-allcols="1">Tất cả cột</button><button type="button" data-nocols="1">Bỏ hết</button></div>' +
+      '<div class="opts">' + extra + cols + '</div></div>';
+  }).join('');
+  xlCount();
+}
+function xlRead() {
+  const sel = {sheets: [], hide: {}, pie: true};
+  document.querySelectorAll('#xl-body .xl-sheet').forEach(box => {
+    const o = xlOpts[box.dataset.si];
+    if (box.querySelector('[data-sheet]').checked) sel.sheets.push(o.sheet);
+    const off = [...box.querySelectorAll('[data-col]')].filter(cb => !cb.checked).map(cb => cb.dataset.col);
+    if (off.length) sel.hide[o.sheet] = off;
+    const pie = box.querySelector('[data-pie]');
+    if (pie) sel.pie = pie.checked;
+  });
+  return sel;
+}
+function xlCount() {
+  const sel = xlRead();
+  document.querySelectorAll('#xl-body .xl-sheet').forEach(box => {
+    const all = box.querySelectorAll('.opts input:not([data-pie])').length, on = box.querySelectorAll('.opts input:not([data-pie]):checked').length;
+    box.querySelector('.n').textContent = on + '/' + all + ' cột';
+    box.classList.toggle('off', !box.querySelector('[data-sheet]').checked);
+  });
+  $('#xl-count').textContent = sel.sheets.length ? sel.sheets.length + ' sheet' : 'Chưa chọn sheet nào';
+  $('#xl-go').disabled = !sel.sheets.length;
+}
+$('#xl-body').addEventListener('change', xlCount);
+$('#xl-body').addEventListener('click', e => {
+  const b = e.target.closest('[data-allcols],[data-nocols]');
+  if (!b) return;
+  b.closest('.xl-sheet').querySelectorAll('[data-col]').forEach(cb => cb.checked = !!b.dataset.allcols);
+  xlCount();
+});
+$('#xl-all').onclick = () => { document.querySelectorAll('#xl-body input:not(:disabled)').forEach(cb => cb.checked = true); xlCount(); };
+const xlClose = () => $('#xl-bg').classList.remove('show');
+$('#xl-cancel').onclick = xlClose;
+$('#xl-bg').addEventListener('click', e => { if (e.target.id === 'xl-bg') xlClose(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#xl-bg').classList.contains('show')) xlClose(); });
+$('#xl-go').onclick = () => {
+  const sel = xlRead();
+  try { localStorage.setItem('xlsx-sel', JSON.stringify(sel)); } catch (e) {}
+  xlClose();
+  location.href = 'api/sales.xlsx?sel=' + encodeURIComponent(JSON.stringify(sel));
+};
+$('#xlsx').onclick = async () => {
+  if (!xlOpts) {
+    const r = await api('api/sales.xlsx/options').catch(() => null);
+    if (!r || !Array.isArray(r.data)) { location.href = 'api/sales.xlsx'; return; }  // loi -> tai ban day du nhu cu
+    xlOpts = r.data;
+  }
+  xlRender();
+  $('#xl-bg').classList.add('show');
+};
 
 load();
 loadAds();
