@@ -352,7 +352,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.send(500, "May chu thieu thu vien openpyxl. Hay bao David Dao.", "text/plain; charset=utf-8")
                 return
             self.send(200, data, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                      {"Content-Disposition": f'attachment; filename="{sales.xlsx_name(r)}"'})
+                      {"Content-Disposition": f'attachment; filename="{sales.xlsx_name(r, sel.get("lang"))}"'})
         elif path.startswith("/reports/"):
             parts = unquote(path).split("/")  # /reports/<web>/<file>.csv
             key, name = (parts[2], parts[3]) if len(parts) == 4 else ("", "")

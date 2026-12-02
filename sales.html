@@ -273,6 +273,9 @@ input.sm-in { width:96px; }
 .xl-modal header { padding:16px 20px 10px; border-bottom:1px solid var(--line); }
 .xl-modal header h3 { margin:0; font-size:16px; } .xl-modal header p { margin:4px 0 0; font-size:12.5px; color:var(--muted); }
 .xl-body { overflow:auto; padding:6px 20px 12px; }
+.xl-lang { display:flex; align-items:center; gap:14px; flex-wrap:wrap; padding:10px 20px; border-bottom:1px solid var(--line); font-size:13.5px; }
+.xl-lang > span:first-child { font-weight:600; }
+.xl-lang label { display:flex; align-items:center; gap:6px; cursor:pointer; }
 .xl-sheet { border-bottom:1px solid var(--grid); padding:10px 0; }
 .xl-sheet:last-child { border-bottom:0; }
 .xl-sheet > .head { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
@@ -437,9 +440,9 @@ input.sm-in { width:96px; }
 
       <h3>File Excel gồm gì</h3>
       <ul>
-        <li><b>Tổng Quan</b> – trình bày như file mẫu sếp gửi; mỗi gian Shopee 1 dòng + dòng Tổng: saleman, tổng đơn, doanh thu, AOV, chi phí QC, đơn và doanh số QC, CPO, tỷ trọng đơn / DT QC, ROAS, ACOS, TACOS; kèm biểu đồ tròn tỷ trọng doanh thu theo gian.</li>
+        <li><b>Tổng Quan</b> – trình bày như file mẫu sếp gửi; mỗi gian Shopee 1 dòng + dòng Tổng: saleman, tổng đơn, doanh thu, AOV, chi phí QC, đơn và doanh số QC, CPO, tỷ trọng đơn / DT QC, ROAS, ACOS, TACOS; đầu sheet có biểu đồ tròn tỷ trọng doanh thu theo gian.</li>
         <li><b>Chi Tiết Bổ Sung</b> – các cột bổ sung của tool: chi phí QC Sản phẩm / Shop, hiển thị, click, CTR, CR, TACOS SP chạy QC, bán chạy nhất, thương hiệu, đánh giá tự động.</li>
-        <li><b>Chi Tiết</b> – chi tiết từng sản phẩm, QC Shop và từ khóa (khi đã tải file QC cùng kỳ), có thêm giỏ hàng và chuyển đổi trực tiếp; cuối sheet có biểu đồ tròn chi phí QC và doanh số QC theo gian.</li>
+        <li><b>Chi Tiết</b> – chi tiết từng sản phẩm, QC Shop và từ khóa (khi đã tải file QC cùng kỳ), có thêm giỏ hàng và chuyển đổi trực tiếp; đầu sheet có biểu đồ tròn chi phí QC và doanh số QC theo gian.</li>
         <li><b>Top Sell</b> – mỗi gian 1 khối Top 10 sản phẩm bán chạy (theo số lượng), in đậm = bán ≥ 30 cái.</li>
         <li><b>Thương hiệu</b> – thương hiệu bán chạy theo số lượng (tất cả gian và từng gian).</li>
       </ul>
@@ -481,6 +484,10 @@ input.sm-in { width:96px; }
 <div class="xl-bg" id="xl-bg"><div class="xl-modal" role="dialog" aria-modal="true" aria-labelledby="xl-title">
   <header><h3 id="xl-title">Chọn nội dung xuất Excel</h3>
     <p>Tick sheet và cột cần có trong file. Lựa chọn được nhớ trên trình duyệt này. Không ảnh hưởng “Chuyển lên Lark Base”.</p></header>
+  <div class="xl-lang"><span>Ngôn ngữ file:</span>
+    <label><input type="radio" name="xl-lang" value="vi" checked> Tiếng Việt</label>
+    <label><input type="radio" name="xl-lang" value="zh"> 中文 (Tiếng Trung)</label>
+    <span class="small muted">Tên gian, tên sản phẩm, SKU giữ nguyên</span></div>
   <div class="xl-body" id="xl-body"></div>
   <footer><div class="row"><button type="button" id="xl-all">Chọn tất cả</button><span class="small muted" id="xl-count"></span></div>
     <div class="row"><button type="button" id="xl-cancel">Huỷ</button><button type="button" class="primary" id="xl-go"><svg class="i"><use href="#i-down"/></svg>Tải Excel</button></div></footer>
@@ -1257,6 +1264,7 @@ function xlRender() {
   const sel = xlLoad(), hide = sel.hide || {}, known = sel.known || XL_OLD_SHEETS;
   // sheet moi them sau lan luu truoc -> mac dinh tick
   const isOn = s => !sel.sheets || sel.sheets.includes(s) || !known.includes(s);
+  document.querySelectorAll('input[name=xl-lang]').forEach(r => r.checked = r.value === (sel.lang || 'vi'));
   $('#xl-body').innerHTML = xlOpts.map((o, si) => {
     const fixed = new Set(o.fixed), on = isOn(o.sheet), pie = XL_PIE[o.sheet];
     const cols = o.cols.map(c => fixed.has(c)
@@ -1273,7 +1281,8 @@ function xlRender() {
   xlCount();
 }
 function xlRead() {
-  const sel = {sheets: [], hide: {}, known: xlOpts.map(o => o.sheet)};
+  const sel = {sheets: [], hide: {}, known: xlOpts.map(o => o.sheet),
+    lang: (document.querySelector('input[name=xl-lang]:checked') || {}).value || 'vi'};
   document.querySelectorAll('#xl-body .xl-sheet').forEach(box => {
     const o = xlOpts[box.dataset.si];
     if (box.querySelector('[data-sheet]').checked) sel.sheets.push(o.sheet);
