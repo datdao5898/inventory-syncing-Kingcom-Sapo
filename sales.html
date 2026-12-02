@@ -444,7 +444,7 @@ input.sm-in { width:96px; }
         <li><b>Đánh giá</b> – các cột bổ sung của tool (trước đây là sheet “Chi Tiết Bổ Sung”): chi phí QC Sản phẩm / Shop, hiển thị, click, CTR, CR, TACOS SP chạy QC, bán chạy nhất, thương hiệu, đánh giá tự động.</li>
         <li><b>Chi Tiết</b> – chi tiết từng sản phẩm, QC Shop và từ khóa (khi đã tải file QC cùng kỳ), có thêm giỏ hàng và chuyển đổi trực tiếp; đầu sheet có biểu đồ tròn chi phí QC và doanh số QC theo gian.</li>
         <li><b>Top Sell</b> – mỗi gian 1 khối Top 10 sản phẩm bán chạy (theo số lượng), in đậm = bán ≥ 30 cái.</li>
-        <li><b>Thương hiệu</b> – thương hiệu bán chạy theo số lượng (tất cả gian và từng gian).</li>
+        <li><b>Thương hiệu</b> – thương hiệu bán chạy theo số lượng (tất cả gian và từng gian); đầu sheet có biểu đồ tròn số lượng bán và doanh thu theo thương hiệu.</li>
       </ul>
 
       <h3>Câu hỏi thường gặp</h3>
@@ -1254,7 +1254,8 @@ function setupAdsCols() {
 
 /* ---------- popup Tai Excel: chon sheet + cot (luu theo trinh duyet; Lark Base khong doi) ---------- */
 // Bieu do theo sheet: khoa gui len server -> nhan
-const XL_PIE = {'Tổng Quan': ['pie', 'Biểu đồ tròn tỷ trọng doanh thu'], 'Chi Tiết': ['pie_ads', 'Biểu đồ tròn chi phí QC + doanh số QC theo gian']};
+const XL_PIE = {'Tổng Quan': ['pie', 'Biểu đồ tròn tỷ trọng doanh thu'], 'Chi Tiết': ['pie_ads', 'Biểu đồ tròn chi phí QC + doanh số QC theo gian'],
+  'Thương hiệu': ['pie_brand', 'Biểu đồ tròn số lượng bán + doanh thu theo thương hiệu']};
 const XL_NOTE = {'Chi Tiết': 'chỉ có khi đã tải file Quảng cáo Shopee cùng kỳ', 'Tổng Quan': 'mỗi gian 1 dòng + dòng Tổng',
   'Đánh giá': 'các cột bổ sung của tool + đánh giá tự động, tách từ Tổng Quan'};
 const XL_OLD_SHEETS = ['Tổng Quan', 'Chi Tiết', 'Top Sell', 'Thương hiệu'];  // lua chon luu truoc khi co sheet moi

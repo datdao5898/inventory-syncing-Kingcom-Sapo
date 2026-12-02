@@ -27,6 +27,9 @@ def _exact(top_qty, T):
         "TỶ TRỌNG DOANH THU THEO GIAN HÀNG": "各店铺营业额占比",
         "TỶ TRỌNG CHI PHÍ QUẢNG CÁO THEO GIAN HÀNG": "各店铺广告费用占比",
         "TỶ TRỌNG DOANH SỐ TỪ QUẢNG CÁO THEO GIAN HÀNG": "各店铺广告销售额占比",
+        "TỶ TRỌNG SỐ LƯỢNG BÁN THEO THƯƠNG HIỆU": "各品牌销量占比",
+        "TỶ TRỌNG DOANH THU THEO THƯƠNG HIỆU": "各品牌营业额占比",
+        "Các thương hiệu khác": "其他品牌",
         "Kỳ báo cáo (Tuần):": "报告周期（周）：", "Kỳ báo cáo:": "报告周期：", "Thời gian:": "时间：",
         "Nguồn: đơn hàng Sapo (không tính đơn huỷ, đã trừ tiền hoàn) + file Quảng cáo Shopee cùng kỳ. Chỉ gian Shopee.":
             "数据来源：Sapo 订单（不含已取消订单，已扣除退款）+ 同期 Shopee 广告文件。仅含 Shopee 店铺。",
