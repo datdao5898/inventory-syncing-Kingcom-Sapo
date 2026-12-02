@@ -375,7 +375,7 @@ def write_comparison(site, sapo, haravan, mapping, sapo_stock, hrv_stock, by_sku
 
 def plan_site(site, mapping, sapo, sapo_stock, only_sku, zero=False):
     """Tinh cac dong can cap nhat cho 1 web, ghi bao cao + du lieu so sanh. Chua ghi gi len Haravan.
-    zero=True: KHONG dong bo theo Sapo, chi dua ton ve 0 cho variant web khong khop Sapo (nut bam tay)."""
+    zero=True: KHONG dong bo theo Sapo, chi dua ton ve 0 cho variant web co SKU ma Sapo khong co (nut bam tay)."""
     log.info("----- Web %s -----", site.name)
     haravan = site.haravan()
     log.info("Dang tai san pham Haravan...")
@@ -407,15 +407,15 @@ def plan_site(site, mapping, sapo, sapo_stock, only_sku, zero=False):
 
     # San pham tren web ma Sapo khong co SKU (hoac web chua dien SKU) con ton -> nut "Dua ton ve 0"
     # (chi chay khi bam tay), de khach khong dat + thanh toan online hang khong co that.
-    unmatched = [(v, "Không có SKU" if not v["sku"] else "SKU không có trên Sapo")
-                 for v in all_variants if v["sku"] not in sapo_skus]
+    # Chi variant CO SKU ma Sapo khong co; variant chua dien SKU khong dung toi (anh chot 02/12/2026)
+    unmatched = [(v, "SKU không có trên Sapo") for v in hrv_variants if v["sku"] not in sapo_skus]
     unmatched_instock = sum(1 for v, _ in unmatched
                             if any(hrv_stock.get((loc, v["variant_id"]), 0) > 0 for loc in mapping.values()))
     zeroed, oversell = 0, []
     if zero:
-        ratio = len(unmatched) / max(len(all_variants), 1)
+        ratio = len(unmatched) / max(len(hrv_variants), 1)
         if not sapo_skus or ratio > ZERO_UNMATCHED_MAX_RATIO:
-            raise RuntimeError(f"Khong dua ton ve 0: {len(unmatched)}/{len(all_variants)} variant web khong khop Sapo "
+            raise RuntimeError(f"Khong dua ton ve 0: {len(unmatched)}/{len(hrv_variants)} variant web khong khop Sapo "
                                f"({ratio:.0%} > {ZERO_UNMATCHED_MAX_RATIO:.0%}) - nghi du lieu Sapo tai thieu")
         else:
             for v, reason in unmatched:
@@ -438,7 +438,7 @@ def plan_site(site, mapping, sapo, sapo_stock, only_sku, zero=False):
     log.info("Sapo: %d SKU | Haravan: %d SKU | Khop: %d SKU | Can cap nhat: %d dong",
              len(sapo_skus), len(hrv_skus), len(sapo_skus & hrv_skus), total)
     if no_sku:
-        log.warning("Haravan: %d variant KHONG CO SKU (khong dong bo; nut 'Dua ton ve 0' tren web, xem trang San pham lech nhau)", len(no_sku))
+        log.warning("Haravan: %d variant KHONG CO SKU (bo qua, xem trang San pham lech nhau)", len(no_sku))
     if hrv_dupes:
         log.warning("Haravan: %d SKU bi trung tren %d variant - moi variant deu nhan cung so ton (xem trang San pham lech nhau)",
                     len(hrv_dupes), sum(len(vs) for vs in hrv_dupes.values()))
@@ -478,7 +478,7 @@ def plan_site(site, mapping, sapo, sapo_stock, only_sku, zero=False):
 
 def run_sync(apply, confirm=None, only_sku=None, sites=None, zero=False):
     """confirm(so_dong) -> bool: neu co, hoi truoc khi cap nhat that. only_sku: chi cap nhat 1 SKU (de thu).
-    zero=True: chi dua ton ve 0 cho variant web khong co SKU / SKU khong co tren Sapo (khong dong bo thuong).
+    zero=True: chi dua ton ve 0 cho variant web co SKU ma Sapo khong co (khong dong bo thuong).
     sites: danh sach key web (mac dinh tat ca). Tai Sapo 1 lan roi xu ly tung web.
     Tra ve {key: so dong da/can cap nhat}; web bi loi -> exception (cac web khac van chay tiep)."""
     migrate_legacy_reports()
@@ -568,7 +568,7 @@ def main():
     parser.add_argument("--sku", help="chi cap nhat 1 SKU (de chay thu tren 1 san pham)")
     parser.add_argument("--site", help="chi chay cho 1 web (key trong SITES, vd newlite)")
     parser.add_argument("--zero", action="store_true",
-                        help="chi dua ton web ve 0 cho san pham khong co SKU / SKU khong co tren Sapo")
+                        help="chi dua ton web ve 0 cho san pham co SKU tren web ma Sapo khong co")
     args = parser.parse_args()
 
     sys.stdout.reconfigure(encoding="utf-8")  # console Windows mac dinh khong in duoc tieng Viet
