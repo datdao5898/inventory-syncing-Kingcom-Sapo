@@ -371,9 +371,9 @@ class XL:
             ws.row_dimensions[k].height = 26
 
 
-XLSX_SHEETS = ["Tổng Quan", "Chi Tiết Bổ Sung", "Chi Tiết", "Top Sell", "Thương hiệu"]
+XLSX_SHEETS = ["Tổng Quan", "Đánh giá", "Chi Tiết", "Top Sell", "Thương hiệu"]
 # Cot luon co (khong cho bo khi chon cot xuat Excel)
-XLSX_FIXED = {"Tổng Quan": {"Gian hàng"}, "Chi Tiết Bổ Sung": {"Gian hàng"}, "Chi Tiết": {"Gian hàng", "Tên chiến dịch"},
+XLSX_FIXED = {"Tổng Quan": {"Gian hàng"}, "Đánh giá": {"Gian hàng"}, "Chi Tiết": {"Gian hàng", "Tên chiến dịch"},
               "Top Sell": {"Tên Sản Phẩm"}, "Thương hiệu": {"Gian hàng", "Thương hiệu"}}
 # tracker_table: cot 0..14 = sheet Tong Quan (dung file mau); cot 15+ (nhom CHI TIET BO SUNG) -> sheet Chi Tiet Bo Sung
 TRACKER_MAIN = 15
@@ -398,7 +398,7 @@ class Pick:
 def xlsx_options():
     """Danh sach sheet + cot cho popup chon truoc khi tai Excel."""
     tc = tracker_table({"shops": []}, {})[0]
-    tables = [("Tổng Quan", tc[:TRACKER_MAIN]), ("Chi Tiết Bổ Sung", [tc[i] for i in EXTRA_IDX(len(tc))]),
+    tables = [("Tổng Quan", tc[:TRACKER_MAIN]), ("Đánh giá", [tc[i] for i in EXTRA_IDX(len(tc))]),
               ("Chi Tiết", ads_table({"shops": []})[0]), ("Top Sell", TOP_COLS), ("Thương hiệu", BRAND_COLS)]
     return [{"sheet": s, "cols": [c[0] for c in cols], "fixed": sorted(XLSX_FIXED[s])} for s, cols in tables]
 
@@ -407,7 +407,7 @@ def to_xlsx(report, ads_analysis=None, sel=None):
     """Excel chi gian Shopee, trinh bay theo file mau FORM_REPORT_SHOPEE_ADS_MAU:
     1. Tong Quan: moi gian 1 dong (thong tin gian / hieu qua kinh doanh / hieu qua Shopee Ads) + dong Tong
        + bieu do tron ty trong doanh thu theo gian (dau sheet)
-    2. Chi Tiet Bo Sung: cac cot bo sung cua tool (truoc day la nhom cuoi cua Tong Quan)
+    2. Danh gia (truoc day "Chi Tiet Bo Sung"): cac cot bo sung cua tool + danh gia tu dong (nhom cuoi cua Tong Quan cu)
     3. Chi Tiet: tung san pham, QC Shop, tu khoa (khi co file Quang cao Shopee cung ky) + bieu do chi phi / doanh so QC theo gian
     4. Top Sell: moi gian 1 khoi Top 10 san pham ban chay (theo so luong)
     5. Thuong hieu: thuong hieu ban chay tat ca gian + tung gian
@@ -418,6 +418,13 @@ def to_xlsx(report, ads_analysis=None, sel=None):
     sel = sel or {}
     sheets = set(sel.get("sheets") or XLSX_SHEETS)
     hide = {k: set(v) for k, v in (sel.get("hide") or {}).items() if isinstance(v, list)}
+    # Sheet khong con o nao duoc tick (bo het cot khong bat buoc, bieu do cung tat) -> khong xuat sheet do
+    pie_key = {"Tổng Quan": "pie", "Chi Tiết": "pie_ads"}
+    for o in xlsx_options():
+        optional = set(o["cols"]) - set(o["fixed"])
+        chart_on = o["sheet"] in pie_key and sel.get(pie_key[o["sheet"]], True)
+        if optional and optional <= hide.get(o["sheet"], set()) and not chart_on:
+            sheets.discard(o["sheet"])
     pick = lambda sheet, cols: Pick(cols, hide.get(sheet, ()), XLSX_FIXED[sheet])
     x = XL(sel.get("lang", "vi"))
     d1, d2 = (datetime.strptime(report[k], "%Y-%m-%d") for k in ("from", "to"))
@@ -427,8 +434,8 @@ def to_xlsx(report, ads_analysis=None, sel=None):
     ad_shops = ads.by_shop(ads_analysis) if ads_analysis and ads_analysis.get("has_sales") else {}
     if "Tổng Quan" in sheets:
         tracker_sheet(wb.create_sheet(x.t("Tổng Quan")), report, ad_shops, x, period, pick, sel.get("pie", True))
-    if "Chi Tiết Bổ Sung" in sheets:
-        extra_sheet(wb.create_sheet(x.t("Chi Tiết Bổ Sung")), report, ad_shops, x, period, pick)
+    if "Đánh giá" in sheets:
+        extra_sheet(wb.create_sheet(x.t("Đánh giá")), report, ad_shops, x, period, pick)
     if ad_shops and "Chi Tiết" in sheets:
         ads_sheet(wb.create_sheet(x.t("Chi Tiết")), ads_analysis, x, period, pick, sel.get("pie_ads", True))
     names = brand_names(report["all_products"])
@@ -436,7 +443,7 @@ def to_xlsx(report, ads_analysis=None, sel=None):
         top_sheet(wb.create_sheet(x.t("Top Sell")), report, x, names, period, pick)
     if "Thương hiệu" in sheets:
         brand_sheet(wb.create_sheet(x.t("Thương hiệu")), report, x, names, period, pick)
-    if not wb.sheetnames:  # vd chi chon Chi Tiet ma chua tai file QC cung ky
+    if not wb.sheetnames:  # vd chi chon Chi Tiet ma chua tai file QC cung ky, hoac bo tick het
         ws = wb.create_sheet(x.t("Ghi chú"))
         ws["A1"] = x.t("Không có dữ liệu cho các sheet đã chọn (sheet Chi Tiết cần file Quảng cáo Shopee cùng kỳ).")
     buf = io.BytesIO()
@@ -584,15 +591,15 @@ def tracker_sheet(ws, report, ad_shops, x, period, pick=None, pie=True):
         "TACOS (Total Advertising Cost Of Sales) = Chi phí Shopee Ads / Tổng doanh thu gian hàng.",
         "Doanh thu, số đơn: đơn Sapo, không tính đơn huỷ, đã trừ tiền hoàn. Số liệu quảng cáo theo file Shopee (chưa trừ huỷ, hoàn).",
         "Dòng Tổng: các tỷ lệ quảng cáo chỉ tính trên những gian đã có file Quảng cáo Shopee cùng kỳ.",
-        "Các chỉ số bổ sung của tool (chi phí QC Sản phẩm / Shop, hiển thị, click, CTR, CR, TACOS SP chạy QC, bán chạy, đánh giá tự động): xem sheet “Chi Tiết Bổ Sung”.",
+        "Các chỉ số bổ sung của tool (chi phí QC Sản phẩm / Shop, hiển thị, click, CTR, CR, TACOS SP chạy QC, bán chạy, đánh giá tự động): xem sheet “Đánh giá”.",
     ])
 
 
 def extra_sheet(ws, report, ad_shops, x, period, pick=None):
     """Sheet Chi Tiet Bo Sung: nhom cot CHI TIET BO SUNG (TOOL) tach ra tu Tong Quan."""
     data = tracker_table(report, ad_shops)
-    total_row = _tracker_block(ws, x, "CHI TIẾT BỔ SUNG (TOOL) – CÁC GIAN SHOPEE", period, data, EXTRA_IDX(len(data[0])),
-                               lambda i: 0 if i < 3 else 3, "Chi Tiết Bổ Sung", pick)
+    total_row = _tracker_block(ws, x, "ĐÁNH GIÁ – CÁC GIAN SHOPEE", period, data, EXTRA_IDX(len(data[0])),
+                               lambda i: 0 if i < 3 else 3, "Đánh giá", pick)
     x.notes(ws, total_row + 2, 10, [
         "Chi phí QC Sản phẩm / Shop: tách theo 2 loại file Quảng cáo Shopee (Quảng cáo Sản phẩm, Quảng cáo Shop).",
         "CTR = Lượt click / Lượt hiển thị.  CR = Đơn hàng từ Ads / Lượt click.",

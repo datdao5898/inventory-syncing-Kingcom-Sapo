@@ -286,7 +286,7 @@ input.sm-in { width:96px; }
 .xl-sheet .opts label { display:flex; align-items:flex-start; gap:7px; font-size:13px; color:var(--text2); padding:2px 0; cursor:pointer; }
 .xl-sheet .opts label.fixed { color:var(--faint); cursor:default; }
 .xl-sheet .opts label.extra { color:var(--text); font-weight:500; }
-.xl-sheet.off .opts { opacity:.4; pointer-events:none; }
+.xl-sheet.off .opts { opacity:.45; }  /* van bam duoc: tick 1 o la bat lai sheet */
 .xl-modal footer { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:12px 20px; border-top:1px solid var(--line); flex-wrap:wrap; }
 @media (max-width:640px) { .xl-sheet .opts { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
 
@@ -441,7 +441,7 @@ input.sm-in { width:96px; }
       <h3>File Excel gồm gì</h3>
       <ul>
         <li><b>Tổng Quan</b> – trình bày như file mẫu sếp gửi; mỗi gian Shopee 1 dòng + dòng Tổng: saleman, tổng đơn, doanh thu, AOV, chi phí QC, đơn và doanh số QC, CPO, tỷ trọng đơn / DT QC, ROAS, ACOS, TACOS; đầu sheet có biểu đồ tròn tỷ trọng doanh thu theo gian.</li>
-        <li><b>Chi Tiết Bổ Sung</b> – các cột bổ sung của tool: chi phí QC Sản phẩm / Shop, hiển thị, click, CTR, CR, TACOS SP chạy QC, bán chạy nhất, thương hiệu, đánh giá tự động.</li>
+        <li><b>Đánh giá</b> – các cột bổ sung của tool (trước đây là sheet “Chi Tiết Bổ Sung”): chi phí QC Sản phẩm / Shop, hiển thị, click, CTR, CR, TACOS SP chạy QC, bán chạy nhất, thương hiệu, đánh giá tự động.</li>
         <li><b>Chi Tiết</b> – chi tiết từng sản phẩm, QC Shop và từ khóa (khi đã tải file QC cùng kỳ), có thêm giỏ hàng và chuyển đổi trực tiếp; đầu sheet có biểu đồ tròn chi phí QC và doanh số QC theo gian.</li>
         <li><b>Top Sell</b> – mỗi gian 1 khối Top 10 sản phẩm bán chạy (theo số lượng), in đậm = bán ≥ 30 cái.</li>
         <li><b>Thương hiệu</b> – thương hiệu bán chạy theo số lượng (tất cả gian và từng gian).</li>
@@ -1256,10 +1256,22 @@ function setupAdsCols() {
 // Bieu do theo sheet: khoa gui len server -> nhan
 const XL_PIE = {'Tổng Quan': ['pie', 'Biểu đồ tròn tỷ trọng doanh thu'], 'Chi Tiết': ['pie_ads', 'Biểu đồ tròn chi phí QC + doanh số QC theo gian']};
 const XL_NOTE = {'Chi Tiết': 'chỉ có khi đã tải file Quảng cáo Shopee cùng kỳ', 'Tổng Quan': 'mỗi gian 1 dòng + dòng Tổng',
-  'Chi Tiết Bổ Sung': 'các cột bổ sung của tool, tách từ Tổng Quan'};
+  'Đánh giá': 'các cột bổ sung của tool + đánh giá tự động, tách từ Tổng Quan'};
 const XL_OLD_SHEETS = ['Tổng Quan', 'Chi Tiết', 'Top Sell', 'Thương hiệu'];  // lua chon luu truoc khi co sheet moi
 let xlOpts = null;
-const xlLoad = () => { try { return JSON.parse(localStorage.getItem('xlsx-sel') || '{}'); } catch (e) { return {}; } };
+const XL_RENAMED = {'Chi Tiết Bổ Sung': 'Đánh giá'};  // ten sheet cu -> moi (giu lua chon da luu)
+function xlLoad() {
+  let sel;
+  try { sel = JSON.parse(localStorage.getItem('xlsx-sel') || '{}'); } catch (e) { sel = {}; }
+  for (const [o, n] of Object.entries(XL_RENAMED)) {
+    if (sel.sheets) sel.sheets = sel.sheets.map(s => s === o ? n : s);
+    if (sel.known) sel.known = sel.known.map(s => s === o ? n : s);
+    if (sel.hide && sel.hide[o]) { sel.hide[n] = sel.hide[o]; delete sel.hide[o]; }
+  }
+  return sel;
+}
+// Sheet co o nao (cot khong bat buoc / bieu do) dang duoc tick khong
+const xlHasAny = box => !!box.querySelector('[data-col]:checked, [data-pie]:checked');
 function xlRender() {
   const sel = xlLoad(), hide = sel.hide || {}, known = sel.known || XL_OLD_SHEETS;
   // sheet moi them sau lan luu truoc -> mac dinh tick
@@ -1285,7 +1297,8 @@ function xlRead() {
     lang: (document.querySelector('input[name=xl-lang]:checked') || {}).value || 'vi'};
   document.querySelectorAll('#xl-body .xl-sheet').forEach(box => {
     const o = xlOpts[box.dataset.si];
-    if (box.querySelector('[data-sheet]').checked) sel.sheets.push(o.sheet);
+    // khong o nao duoc tick -> khong xuat sheet nay
+    if (box.querySelector('[data-sheet]').checked && xlHasAny(box)) sel.sheets.push(o.sheet);
     const off = [...box.querySelectorAll('[data-col]')].filter(cb => !cb.checked).map(cb => cb.dataset.col);
     if (off.length) sel.hide[o.sheet] = off;
     const pie = box.querySelector('[data-pie]');
@@ -1297,18 +1310,30 @@ function xlCount() {
   const sel = xlRead();
   document.querySelectorAll('#xl-body .xl-sheet').forEach(box => {
     const all = box.querySelectorAll('.opts input:not([data-pie])').length, on = box.querySelectorAll('.opts input:not([data-pie]):checked').length;
-    box.querySelector('.n').textContent = on + '/' + all + ' cột';
-    box.classList.toggle('off', !box.querySelector('[data-sheet]').checked);
+    const out = box.querySelector('[data-sheet]').checked && xlHasAny(box);
+    box.querySelector('.n').textContent = on + '/' + all + ' cột' + (out ? '' : ' · không xuất sheet này');
+    box.classList.toggle('off', !out);
   });
   $('#xl-count').textContent = sel.sheets.length ? sel.sheets.length + ' sheet' : 'Chưa chọn sheet nào';
   $('#xl-go').disabled = !sel.sheets.length;
 }
-$('#xl-body').addEventListener('change', xlCount);
+// O tick sheet di theo cac o ben trong: bo het -> bo sheet; tick 1 o -> tick sheet; tick sheet ma trong rong -> tick het
+function xlSync(box, cb) {
+  const sheet = box.querySelector('[data-sheet]');
+  if (cb === sheet) {
+    if (sheet.checked && !xlHasAny(box)) box.querySelectorAll('[data-col], [data-pie]').forEach(c => c.checked = true);
+  } else {
+    sheet.checked = xlHasAny(box);
+  }
+  xlCount();
+}
+$('#xl-body').addEventListener('change', e => { const box = e.target.closest('.xl-sheet'); if (box) xlSync(box, e.target); else xlCount(); });
 $('#xl-body').addEventListener('click', e => {
   const b = e.target.closest('[data-allcols],[data-nocols]');
   if (!b) return;
-  b.closest('.xl-sheet').querySelectorAll('[data-col]').forEach(cb => cb.checked = !!b.dataset.allcols);
-  xlCount();
+  const box = b.closest('.xl-sheet');
+  box.querySelectorAll('[data-col]').forEach(cb => cb.checked = !!b.dataset.allcols);
+  xlSync(box, null);
 });
 $('#xl-all').onclick = () => { document.querySelectorAll('#xl-body input:not(:disabled)').forEach(cb => cb.checked = true); xlCount(); };
 const xlClose = () => $('#xl-bg').classList.remove('show');

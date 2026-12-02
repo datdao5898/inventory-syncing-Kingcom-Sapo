@@ -14,11 +14,11 @@ def _exact(top_qty, T):
     """Chu khop nguyen van -> tieng Trung."""
     return {
         # ten sheet
-        "Tổng Quan": "总览", "Chi Tiết Bổ Sung": "补充明细", "Chi Tiết": "广告明细", "Top Sell": "畅销榜",
+        "Tổng Quan": "总览", "Đánh giá": "评估", "Chi Tiết": "广告明细", "Top Sell": "畅销榜",
         "Thương hiệu": "品牌", "Ghi chú": "备注",
         # tieu de / thanh / nhom cot
         "TỔNG DOANH THU CÁC SÀN THƯƠNG MẠI ĐIỆN TỬ": "电商平台总营业额",
-        "CHI TIẾT BỔ SUNG (TOOL) – CÁC GIAN SHOPEE": "补充明细（工具）– SHOPEE 店铺",
+        "ĐÁNH GIÁ – CÁC GIAN SHOPEE": "评估 – SHOPEE 店铺",
         "CHI TIẾT CHIẾN DỊCH QUẢNG CÁO": "广告活动明细",
         "THƯƠNG HIỆU BÁN CHẠY": "畅销品牌",
         "THÔNG TIN GIAN HÀNG": "店铺信息", "HIỆU QUẢ KINH DOANH TỔNG": "整体经营效果",
@@ -78,8 +78,8 @@ def _exact(top_qty, T):
             "营业额、订单数：来自 Sapo 订单，不含已取消订单，已扣除退款。广告数据来自 Shopee 文件（未扣除取消、退款）。",
         "Dòng Tổng: các tỷ lệ quảng cáo chỉ tính trên những gian đã có file Quảng cáo Shopee cùng kỳ.":
             "合计行：广告相关比率仅统计已上传同期 Shopee 广告文件的店铺。",
-        "Các chỉ số bổ sung của tool (chi phí QC Sản phẩm / Shop, hiển thị, click, CTR, CR, TACOS SP chạy QC, bán chạy, đánh giá tự động): xem sheet “Chi Tiết Bổ Sung”.":
-            "工具补充指标（商品/店铺广告费用、曝光、点击、CTR、CR、投放商品 TACOS、畅销、自动评估）：见“补充明细”工作表。",
+        "Các chỉ số bổ sung của tool (chi phí QC Sản phẩm / Shop, hiển thị, click, CTR, CR, TACOS SP chạy QC, bán chạy, đánh giá tự động): xem sheet “Đánh giá”.":
+            "工具补充指标（商品/店铺广告费用、曝光、点击、CTR、CR、投放商品 TACOS、畅销、自动评估）：见“评估”工作表。",
         # chu thich Chi Tiet Bo Sung
         "Chi phí QC Sản phẩm / Shop: tách theo 2 loại file Quảng cáo Shopee (Quảng cáo Sản phẩm, Quảng cáo Shop).":
             "商品/店铺广告费用：按 Shopee 两类广告文件（商品广告、店铺广告）分别统计。",
