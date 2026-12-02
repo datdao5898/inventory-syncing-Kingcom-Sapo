@@ -550,8 +550,8 @@ function renderKpis() {
     kpi('#tong-quan', 'swap', 'Thay đổi chờ cập nhật', pending, lr && lr.applied ? 'Vừa cập nhật ' + fmt(lr.total) : 'Chưa đẩy lên Haravan', pill) +
     kpi('#tong-quan', 'check', 'SKU đang đồng bộ', c ? fmt(c.matched) : dash, 'Có ở cả Sapo và Haravan') +
     kpi('#san-pham:sapo_only', 'box', 'Có trên Sapo, chưa lên web', c ? fmt(c.sapo_only) : dash, 'SKU chưa có trên Haravan') +
-    kpi('#san-pham:haravan_only', 'web', 'Có trên web, thiếu Sapo', c ? fmt(c.haravan_only) : dash, 'Không được cập nhật tồn') +
-    kpi('#san-pham:haravan_no_sku', 'tag', 'Web chưa điền SKU', c ? fmt(c.no_sku) : dash, 'Cần bổ sung mã SKU');
+    kpi('#san-pham:haravan_only', 'web', 'Có trên web, thiếu Sapo', c ? fmt(c.haravan_only) : dash, c && c.zero_on ? 'Tồn web tự về 0' : 'Không được cập nhật tồn') +
+    kpi('#san-pham:haravan_no_sku', 'tag', 'Web chưa điền SKU', c ? fmt(c.no_sku) : dash, c && c.zero_on ? 'Tồn web tự về 0 · cần điền SKU' : 'Cần bổ sung mã SKU');
   const issues = c ? c.sapo_only + c.haravan_only + c.no_sku : 0;
   $('#nav-badge').style.display = issues ? '' : 'none'; $('#nav-badge').textContent = fmt(issues);
 }
@@ -642,7 +642,8 @@ function renderChanges() {
   const rows = ch.filter(c => (locFilter === 'all' || c.location === locFilter) && (!q || norm(c.sku + ' ' + c.title).includes(q)));
   $('#changes-body').innerHTML = rows.slice(0, changesLimit).map(c => {
     const d = c.new - c.old;
-    return '<tr><td>' + esc(c.title) + '<div class="sku">' + esc(c.sku) + '</div></td><td class="hide-sm">' + esc(c.location) + '</td>' +
+    return '<tr><td>' + esc(c.title) + '<div class="sku">' + (esc(c.sku) || 'chưa có SKU') +
+      (c.reason ? ' · <span class="down">' + esc(c.reason) + ' → về 0</span>' : '') + '</div></td><td class="hide-sm">' + esc(c.location) + '</td>' +
       '<td class="num">' + fmt(c.old) + '</td><td class="num"><b>' + fmt(c.new) + '</b></td>' +
       '<td class="num"><span class="delta ' + (d > 0 ? 'up' : 'down') + '">' + (d > 0 ? '+' : '−') + fmt(Math.abs(d)) + '</span></td></tr>';
   }).join('') || '<tr><td colspan="5" class="empty">Không tìm thấy sản phẩm phù hợp</td></tr>';
@@ -710,9 +711,9 @@ const CMP = {
   sapo_only: {label: 'Có trên Sapo, chưa lên web', ic: 'box', src: 'sapo',
     tip: '<b>Là gì:</b> sản phẩm có trong kho Sapo nhưng web Haravan chưa có sản phẩm nào mang mã SKU này. <b>Cần làm:</b> nếu muốn bán trên web, tạo sản phẩm trên Haravan (hoặc sửa SKU sản phẩm sẵn có) cho <b>trùng mã SKU</b> với Sapo. Số tồn hiển thị là tồn trên Sapo.'},
   haravan_only: {label: 'Có trên web, thiếu Sapo', ic: 'web', src: 'haravan',
-    tip: '<b>Là gì:</b> sản phẩm trên web Haravan mang mã SKU không tồn tại trên Sapo, nên tồn kho <b>không được cập nhật</b> (có thể bán khi đã hết hàng). <b>Cần làm:</b> sửa SKU trên Haravan cho đúng mã Sapo, hoặc ẩn sản phẩm nếu không còn bán. Số tồn hiển thị là tồn trên Haravan.'},
+    tip: '<b>Là gì:</b> sản phẩm trên web Haravan mang mã SKU không tồn tại trên Sapo. Mỗi lần đồng bộ, tồn trên web của các sản phẩm này <b>tự đưa về 0</b> (khách không đặt/thanh toán online được). <b>Cần làm:</b> sửa SKU trên Haravan cho đúng mã Sapo, hoặc ẩn sản phẩm nếu không còn bán. Số tồn hiển thị là tồn trên Haravan.'},
   haravan_no_sku: {label: 'Web chưa điền SKU', ic: 'tag', src: 'haravan',
-    tip: '<b>Là gì:</b> sản phẩm trên Haravan để trống mã SKU nên không thể đồng bộ. <b>Cần làm:</b> mở sản phẩm trên Haravan, điền SKU giống hệt mã trên Sapo.'},
+    tip: '<b>Là gì:</b> sản phẩm trên Haravan để trống mã SKU nên không thể đồng bộ; mỗi lần đồng bộ, tồn trên web <b>tự đưa về 0</b> (khách không đặt/thanh toán online được). <b>Cần làm:</b> mở sản phẩm trên Haravan, điền SKU giống hệt mã trên Sapo.'},
   haravan_dupes: {label: 'SKU trùng trên web', ic: 'swap', src: 'haravan',
     tip: '<b>Là gì:</b> nhiều sản phẩm trên Haravan dùng chung 1 mã SKU, tất cả sẽ hiện cùng một số tồn. <b>Cần làm:</b> nếu đúng là cùng 1 món hàng bán ở nhiều trang (ví dụ phụ kiện kèm combo) thì giữ nguyên; nếu đặt nhầm mã thì sửa lại.'},
 };
@@ -740,14 +741,14 @@ function renderCompare() {
   }
   $('#cmp-at').textContent = compare.generated_at;
   $('#cmp-kpis').innerHTML = Object.entries(CMP).map(([k, c]) => {
-    const n = compare[k].length, instock = k === 'haravan_no_sku' ? null : compare[k].filter(r => r.stock.reduce((a, b) => a + b, 0) > 0).length;
+    const n = compare[k].length, instock = !compare[k].every(r => r.stock.length) ? null : compare[k].filter(r => r.stock.reduce((a, b) => a + b, 0) > 0).length;
     return '<a class="card kpi" href="#san-pham:' + k + '" style="' + (k === cmpTab ? 'border-color:var(--ink)' : '') + '">' +
       '<div class="lbl"><span class="ico">' + icon(c.ic) + '</span>' + c.label + '</div><div class="val">' + fmt(n) + '</div>' +
       '<div class="sub">' + (instock === null ? 'sản phẩm' : fmt(instock) + ' còn hàng') + '</div></a>';
   }).join('');
   $('#cmp-title').textContent = CMP[cmpTab].label;
   $('#cmp-tip').innerHTML = CMP[cmpTab].tip;
-  const hasStock = cmpTab !== 'haravan_no_sku';
+  const hasStock = compare[cmpTab].every(r => r.stock.length);  // file cu: dong khong SKU chua co ton
   $('#cmp-instock-wrap').style.display = hasStock ? '' : 'none';
   const cols = [['title', 'Sản phẩm', '']].concat(hasStock ? compare.locations.map((l, i) => [i, 'Tồn ' + l.replace(/^KingCom\s*/i, ''), 'num']) : []);
   $('#cmp-head').innerHTML = '<tr>' + cols.map(([k, l, c]) => '<th class="sort ' + c + '" data-sort="' + k + '">' + esc(l) + (cmpSort === k ? (cmpDir > 0 ? ' ↑' : ' ↓') : '') + '</th>').join('') + '<th></th></tr>';

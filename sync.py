@@ -31,6 +31,8 @@ REPORT_DIR = os.path.join(BASE_DIR, "reports")
 HARAVAN_API = "https://apis.haravan.com/com"
 HARAVAN_BATCH_SIZE = 100  # Haravan khuyen nghi toi da 100 dong / request
 HARAVAN_INV_LOOKUP_SIZE = 50  # inventory_locations.json chi nhan toi da 50 variant
+# Chan an toan: neu qua nhieu variant web khong khop Sapo (vd Sapo tai thieu du lieu) thi khong dua ton ve 0
+ZERO_UNMATCHED_MAX_RATIO = 0.4
 
 log = logging.getLogger("sync")
 
@@ -52,6 +54,11 @@ def load_env(path):
                 continue
             key, value = line.split("=", 1)
             os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
+def zero_unmatched_enabled():
+    """ZERO_UNMATCHED=1 (mac dinh): variant web khong co SKU hoac SKU khong co tren Sapo -> ton ve 0."""
+    return os.environ.get("ZERO_UNMATCHED", "1").strip().lower() not in ("0", "false", "no", "off")
 
 
 def require(name):
@@ -252,6 +259,8 @@ class Haravan:
                         "variant_id": v["id"],
                         "title": f'{p.get("title")} - {v.get("title")}',
                         "tracked": bool(v.get("inventory_management")),
+                        # continue = van cho dat hang khi het ton -> dat ton 0 khong chan duoc mua
+                        "oversell": v.get("inventory_policy") == "continue",
                     })
             if len(products) < 50:
                 return out
@@ -297,12 +306,12 @@ def write_report(site, updates, loc_names):
     path = os.path.join(site.dir, f"sync_{datetime.now():%Y%m%d_%H%M%S}.csv")
     with open(path, "w", newline="", encoding="utf-8-sig") as f:
         w = csv.writer(f)
-        w.writerow(["Sản phẩm", "SKU", "Kho", "Tồn Haravan trước", "Tồn mới (theo Sapo)", "Chênh lệch"])
+        w.writerow(["Sản phẩm", "SKU", "Kho", "Tồn Haravan trước", "Tồn mới (theo Sapo)", "Chênh lệch", "Ghi chú"])
         for loc, loc_updates in updates.items():
             for u in sorted(loc_updates, key=lambda u: u["title"]):
                 d = u["new_qty"] - u["old_qty"]
                 w.writerow([u["title"], u["sku_raw"], loc_names.get(loc, str(loc)),
-                            u["old_qty"], u["new_qty"], f"+{d}" if d > 0 else d])
+                            u["old_qty"], u["new_qty"], f"+{d}" if d > 0 else d, u.get("reason", "")])
     return path
 
 
@@ -361,8 +370,7 @@ def write_comparison(site, sapo, haravan, mapping, sapo_stock, hrv_stock, by_sku
             "stock": [sapo_stock[loc].get(sku, 0) for loc in sapo_locs],
         } for sku in sorted(sapo_skus - set(by_sku))],
         "haravan_only": [hrv_row(v) for sku in sorted(set(by_sku) - sapo_skus) for v in by_sku[sku]],
-        "haravan_no_sku": [{"sku": "", "title": v["title"], "product_id": v["product_id"], "stock": []}
-                           for v in no_sku],
+        "haravan_no_sku": [hrv_row(v) for v in no_sku],
         "haravan_dupes": [hrv_row(v) for sku in sorted(hrv_dupes) for v in hrv_dupes[sku]],
     }
     os.makedirs(site.dir, exist_ok=True)
@@ -378,8 +386,8 @@ def plan_site(site, mapping, sapo, sapo_stock, only_sku):
     all_variants = haravan.variants()
     no_sku = [v for v in all_variants if not v["sku"]]
     hrv_variants = [v for v in all_variants if v["sku"]]
-    log.info("Dang tai ton kho Haravan (%d variant)...", len(hrv_variants))
-    hrv_stock = haravan.stock([v["variant_id"] for v in hrv_variants], list(mapping.values()))
+    log.info("Dang tai ton kho Haravan (%d variant)...", len(all_variants))
+    hrv_stock = haravan.stock([v["variant_id"] for v in all_variants], list(mapping.values()))
 
     by_sku = {}
     for v in hrv_variants:
@@ -401,11 +409,39 @@ def plan_site(site, mapping, sapo, sapo_stock, only_sku):
                 continue
             loc_updates.append({**v, "new_qty": new_qty, "old_qty": old_qty})
 
+    # San pham tren web ma Sapo khong co SKU (hoac web chua dien SKU) -> dua ton ve 0,
+    # de khach khong dat + thanh toan online hang khong co that.
+    unmatched = [(v, "Không có SKU" if not v["sku"] else "SKU không có trên Sapo")
+                 for v in all_variants if v["sku"] not in sapo_skus]
+    zeroed, oversell = 0, []
+    if zero_unmatched_enabled() and not only_sku:
+        ratio = len(unmatched) / max(len(all_variants), 1)
+        if not sapo_skus or ratio > ZERO_UNMATCHED_MAX_RATIO:
+            log.error("BO QUA dua ton ve 0: %d/%d variant web khong khop Sapo (%.0f%% > %.0f%%) - "
+                      "nghi du lieu Sapo tai thieu, kiem tra lai", len(unmatched), len(all_variants),
+                      ratio * 100, ZERO_UNMATCHED_MAX_RATIO * 100)
+        else:
+            for v, reason in unmatched:
+                hit = False
+                for hrv_loc in mapping.values():
+                    old_qty = hrv_stock.get((hrv_loc, v["variant_id"]), 0)
+                    if old_qty > 0:
+                        updates[hrv_loc].append({**v, "new_qty": 0, "old_qty": old_qty, "reason": reason})
+                        hit = True
+                zeroed += hit
+                if hit and (v["oversell"] or not v["tracked"]):
+                    oversell.append(v)
+            if zeroed:
+                log.info("Dua ton ve 0: %d variant web khong khop Sapo dang con ton", zeroed)
+            for v in oversell:
+                log.warning("  %s %s: van ban duoc khi het hang (Haravan chua bat quan ly ton / dang cho ban khi het)"
+                            " -> sua tay tren Haravan", v["sku_raw"] or "(khong SKU)", v["title"])
+
     total = sum(len(u) for u in updates.values())
     log.info("Sapo: %d SKU | Haravan: %d SKU | Khop: %d SKU | Can cap nhat: %d dong",
              len(sapo_skus), len(hrv_skus), len(sapo_skus & hrv_skus), total)
     if no_sku:
-        log.warning("Haravan: %d variant KHONG CO SKU (bo qua, xem trang San pham lech nhau)", len(no_sku))
+        log.warning("Haravan: %d variant KHONG CO SKU (ton ve 0 neu bat ZERO_UNMATCHED, xem trang San pham lech nhau)", len(no_sku))
     if hrv_dupes:
         log.warning("Haravan: %d SKU bi trung tren %d variant - moi variant deu nhan cung so ton (xem trang San pham lech nhau)",
                     len(hrv_dupes), sum(len(vs) for vs in hrv_dupes.values()))
@@ -430,12 +466,13 @@ def plan_site(site, mapping, sapo, sapo_stock, only_sku):
         "report": f"{site.key}/{os.path.basename(report)}",
         "flows": [[sapo_names.get(s, str(s)), hrv_names.get(h, str(h))] for s, h in mapping.items()],
         "changes": [{"sku": u["sku_raw"], "title": u["title"], "location": hrv_names.get(loc, str(loc)),
-                     "old": u["old_qty"], "new": u["new_qty"]}
+                     "old": u["old_qty"], "new": u["new_qty"], "reason": u.get("reason", "")}
                     for loc, loc_updates in updates.items() for u in loc_updates],
         "counts": {"matched": len(sapo_skus & hrv_skus), "sapo_only": len(sapo_skus - hrv_skus),
                    # dem theo san pham (variant) cho khop voi trang "San pham lech nhau"
                    "haravan_only": sum(len(by_sku[s]) for s in hrv_skus - sapo_skus),
-                   "no_sku": len(no_sku), "dupes": len(hrv_dupes)},
+                   "no_sku": len(no_sku), "dupes": len(hrv_dupes), "zeroed": zeroed,
+                   "zero_on": zero_unmatched_enabled()},
     }
     save_last_run(site, last_run)
     return {"site": site, "haravan": haravan, "updates": updates, "total": total, "last_run": last_run}
