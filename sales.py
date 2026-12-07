@@ -55,7 +55,8 @@ def iter_order_pages(sapo, start, end, progress=None):
 
 
 def shop_of(order):
-    """(kenh, gian hang) neu la don San, nguoc lai None."""
+    """(kenh, gian hang, ma gian tren san) neu la don San, nguoc lai None.
+    Ma gian = channel_definition.branch_external_id (Shopee: Ma Nguoi ban) - khong doi khi gian doi ten."""
     ch = order.get("channel_definition") or {}
     branch = (ch.get("branch_name") or "").strip()
     alias = (ch.get("alias") or order.get("source_name") or "").lower()
@@ -64,7 +65,32 @@ def shop_of(order):
     channel = CHANNEL_NAMES[alias]
     suffix = f" - {ch.get('main_name') or ''}"
     shop = branch[: -len(suffix)] if suffix.strip(" -") and branch.endswith(suffix) else branch
-    return channel, shop.strip()
+    return channel, shop.strip(), str(ch.get("branch_external_id") or "").strip()
+
+
+def ads_shop_names():
+    """{Ma Nguoi ban Shopee: ten gian} theo file QC Shopee tai len gan nhat (ten moi nhat tren Shopee)."""
+    try:
+        import ads
+        items = sorted(ads.uploads(), key=lambda u: u.get("uploaded_at") or "")
+    except Exception as e:  # file QC hong khong duoc lam hong bao cao doanh thu
+        log.warning("Khong doc duoc file QC de lay ten gian: %s", e)
+        return {}
+    return {str(u["seller_id"]).strip(): u["shop"].strip() for u in items if u.get("seller_id") and u.get("shop")}
+
+
+def carry_salesmen(report):
+    """Gian doi ten: saleman da gan o ten cu -> gan sang ten moi (1 lan, khong ghi de neu ten moi da co saleman)."""
+    import ads
+    sm = ads.salesmen()
+    for r in report["shops"]:
+        if ads.salesman_of(r["shop"], sm):
+            continue
+        old = next((ads.salesman_of(a, sm) for a in r.get("aliases", []) if ads.salesman_of(a, sm)), "")
+        if old:
+            ads.set_salesman(r["shop"], old)
+            sm[r["shop"]] = old
+            log.info("Saleman: %s (ten cu %s) → %s", r["shop"], ", ".join(r["aliases"]), old)
 
 
 def is_cancelled(order):
@@ -107,22 +133,31 @@ def months_between(start, end):
 class Aggregator:
     """Cong don tung don hang, chi giu cac con so can cho bao cao (RAM khong tang theo so don)."""
 
-    def __init__(self, start, end):
+    def __init__(self, start, end, shop_names=None):
         self.start, self.end = start, end
         self.months = months_between(start, end)
-        self.shops = {}                                   # (kenh, gian) -> tong
-        self.products = defaultdict(lambda: [0, 0.0])    # (kenh, gian, sku) -> [so luong, doanh thu]
+        # Gian gop theo ma gian tren san (doi ten tren Shopee/Sapo van la 1 dong); ten hien thi tinh o result()
+        self.shop_names = shop_names or {}                # {ma gian Shopee: ten theo file QC}
+        self.shops = {}                                   # (kenh, ma gian | ten) -> tong
+        self.seen_names = defaultdict(dict)               # (kenh, ma gian | ten) -> {ten Sapo: ngay tao don moi nhat}
+        self.products = defaultdict(lambda: [0, 0.0])    # (kenh, ma gian | ten, sku) -> [so luong, doanh thu]
         self.all_products = defaultdict(lambda: [0, 0.0, set()])  # sku -> [so luong, doanh thu, {gian}]
         self.names = {}                                   # sku -> (sku goc, ten dau tien gap)
         self.cancelled = 0
 
     def add(self, o):
-        key = shop_of(o)
-        if not key:
+        found = shop_of(o)
+        if not found:
             return
+        channel, shop_name, shop_id = found
+        key = (channel, shop_id or shop_name)
+        seen = self.seen_names[key]
+        created = o.get("created_on") or ""
+        if created >= seen.get(shop_name, ""):
+            seen[shop_name] = created
         s = self.shops.get(key)
         if s is None:
-            s = self.shops[key] = {"channel": key[0], "shop": key[1], "orders": 0, "revenue": 0.0, "cancelled": 0,
+            s = self.shops[key] = {"channel": channel, "shop_id": shop_id, "orders": 0, "revenue": 0.0, "cancelled": 0,
                                    "months": {m: [0, 0.0] for m in self.months}}
         if is_cancelled(o):
             s["cancelled"] += 1
@@ -155,8 +190,30 @@ class Aggregator:
             a[1] += rev
             a[2].add(key)
 
+    def display_names(self):
+        """{(kenh, ma gian | ten): ten hien thi}. Shopee: ten trong file QC cung Ma Nguoi ban (trung ten ben QC);
+        khong co thi ten Sapo cua don moi nhat. Hai gian khac ma trung ten -> them ma vao sau ten."""
+        out, used = {}, set()
+        for key in sorted(self.shops, key=lambda k: -self.shops[k]["revenue"]):
+            channel, ident = key
+            sapo_latest = max(self.seen_names[key].items(), key=lambda kv: kv[1])[0]
+            name = (self.shop_names.get(self.shops[key]["shop_id"]) if channel == "Shopee" else None) or sapo_latest
+            if (channel, name) in used:
+                name = f"{name} ({ident})"
+            used.add((channel, name))
+            out[key] = name
+        return out
+
     def result(self):
-        shops, names = self.shops, self.names
+        disp = self.display_names()
+        for key, s in self.shops.items():
+            s["shop"] = disp[key]
+            s["aliases"] = sorted(n for n in self.seen_names[key] if n != s["shop"])  # ten cu tren Sapo
+        shops = {(k[0], disp[k]): v for k, v in self.shops.items()}
+        self.products = {(c, disp[(c, i)], p): v for (c, i, p), v in self.products.items()}
+        for a in self.all_products.values():
+            a[2] = {(k[0], disp[k]) for k in a[2]}
+        names = self.names
         shop_rows = sorted(({**r, "months": [{"month": m, "orders": v[0], "revenue": v[1]} for m, v in sorted(r["months"].items())]}
                             for r in shops.values()), key=lambda r: -r["revenue"])
         total_months = [{"month": m,
@@ -245,8 +302,8 @@ def bestsellers(rows):
     return (pick(rows[0]) if rows else None), [pick(r) for r in rows if r["qty"] >= TOP_QTY]
 
 
-def build_report(orders, start, end):
-    agg = Aggregator(start, end)
+def build_report(orders, start, end, shop_names=None):
+    agg = Aggregator(start, end, shop_names)
     for o in orders:
         agg.add(o)
     return agg.result()
@@ -258,12 +315,16 @@ def get_report(start, end, progress=None, fresh=False):
     hit = _cache.get(key)
     if hit and not fresh and time.time() - hit[0] < CACHE_SECONDS:
         return hit[1]
-    agg = Aggregator(start, end)
+    agg = Aggregator(start, end, ads_shop_names())
     for page in iter_order_pages(sync.Sapo(), start, end, progress):
         for o in page:
             agg.add(o)
         del page
     report = agg.result()
+    try:
+        carry_salesmen(report)
+    except Exception as e:
+        log.warning("Khong chuyen duoc saleman sang ten gian moi: %s", e)
     _cache.clear()
     _cache[key] = (time.time(), report)
     return report
