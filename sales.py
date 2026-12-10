@@ -748,8 +748,8 @@ def ads_table(a):
     pct = lambda v: None if v is None else v / 100
     rnd = lambda v: None if v is None else round(v)
 
-    def line(shop, kind, name, sku, m, sapo=True):
-        return [shop, kind, name, sku, m["sold"], round(m["gmv"]), round(m["cost"]), m["impressions"], m["clicks"], pct(m["ctr"]),
+    def line(shop, saleman, kind, name, sku, m, sapo=True):
+        return [shop, saleman, kind, name, sku, m["sold"], round(m["gmv"]), round(m["cost"]), m["impressions"], m["clicks"], pct(m["ctr"]),
                 m["add_to_cart"], pct(m.get("atc_rate")), m["conversions_direct"], pct(m.get("cr_direct")), rnd(m.get("cpo_direct")),
                 m["roas_direct"], pct(m.get("acos_direct")),
                 m["conversions"], pct(m["cr"]), m["roas"], pct(m.get("acos")),
@@ -757,7 +757,7 @@ def ads_table(a):
                 "; ".join(f["text"] for f in m["flags"])]
 
     L, C, R = "left", "center", "right"
-    cols = [("Gian hàng", None, 20, L, BLUE), ("Loại hình quảng cáo", None, 19, L, BLUE), ("Tên chiến dịch", None, 42, L, BLUE),
+    cols = [("Gian hàng", None, 20, L, BLUE), ("Saleman", None, 14, L, BLUE), ("Loại hình quảng cáo", None, 19, L, BLUE), ("Tên chiến dịch", None, 42, L, BLUE),
             ("SKU", None, 15, C, BLUE), ("Sản phẩm đã bán", MONEY, 11, C, BLUE), ("Doanh số", MONEY, 15, R, BLUE),
             ("Chi phí", MONEY, 13, R, BLUE), ("Số lượt xem", MONEY, 11, R, BLUE), ("Số lượt click", MONEY, 10, R, BLUE),
             ("Tỷ Lệ Click", "0.00%", 10, R, BLUE), ("Thêm vào giỏ hàng", MONEY, 11, R, BLUE),
@@ -769,14 +769,15 @@ def ads_table(a):
             ("Đánh giá tự động", None, 60, L, TEAL)]
     out = []
     for s in a["shops"]:
-        lines = [(line(s["shop"], EXCEL_KINDS["product"], p["name"], ", ".join(p["skus"]), p), False) for p in s["products"]]
+        sm = s.get("saleman") or ""
+        lines = [(line(s["shop"], sm, EXCEL_KINDS["product"], p["name"], ", ".join(p["skus"]), p), False) for p in s["products"]]
         sa = s.get("shop_ads")
         if sa:
-            lines.append((line(s["shop"], EXCEL_KINDS["shop"], ", ".join(sa["campaigns"]) or EXCEL_KINDS["shop"], "(cả gian)", sa), False))
+            lines.append((line(s["shop"], sm, EXCEL_KINDS["shop"], ", ".join(sa["campaigns"]) or EXCEL_KINDS["shop"], "(cả gian)", sa), False))
             for kw in sa.get("keywords", []):
-                lines.append((line(s["shop"], EXCEL_KINDS["shop"], f"   Từ khóa: {kw['keyword']}" + (f" ({kw['keyword_type']})" if kw["keyword_type"] else ""),
+                lines.append((line(s["shop"], sm, EXCEL_KINDS["shop"], f"   Từ khóa: {kw['keyword']}" + (f" ({kw['keyword_type']})" if kw["keyword_type"] else ""),
                                    "", kw, sapo=False), True))
-        total = line(f"Tổng {s['shop']}", "Tổng gian hàng" + (f" · {s['saleman']}" if s.get("saleman") else ""), "", "",
+        total = line(f"Tổng {s['shop']}", sm, "Tổng gian hàng", "", "",
                      dict(s, sapo_revenue=s.get("sapo_revenue") or 0))
         out.append((s, lines, total))
     return cols, out
@@ -793,18 +794,18 @@ def ads_sheet(ws, a, x, period, pick=None, pie=True):
     x.bar(ws, 1, "CHI TIẾT CHIẾN DỊCH QUẢNG CÁO", n, size=16, height=41)
     x.info(ws, 2, n, "Thời gian:", period, "Cột tiêu đề xanh ngọc (từ “Đơn từ QC” trở đi): chỉ số bổ sung của tool (tính cả chuyển đổi gián tiếp, ghép doanh thu Sapo).")
     hdr = 4
-    if pie:  # bieu do len dau sheet (anh uu tien); dong Tong tung gian: cot 5 = Doanh so, 6 = Chi phi (ads_table)
-        hdr = pies_block(ws, x, 4, [([(s["shop"], t[6]) for s, _, t in shops], "TỶ TRỌNG CHI PHÍ QUẢNG CÁO THEO GIAN HÀNG", "Chi phí QC (đ)"),
-                                    ([(s["shop"], t[5]) for s, _, t in shops], "TỶ TRỌNG DOANH SỐ TỪ QUẢNG CÁO THEO GIAN HÀNG", "Doanh số QC (đ)")],
+    if pie:  # bieu do len dau sheet (anh uu tien); dong Tong tung gian: cot 6 = Doanh so, 7 = Chi phi (ads_table)
+        hdr = pies_block(ws, x, 4, [([(s["shop"], t[7]) for s, _, t in shops], "TỶ TRỌNG CHI PHÍ QUẢNG CÁO THEO GIAN HÀNG", "Chi phí QC (đ)"),
+                                    ([(s["shop"], t[6]) for s, _, t in shops], "TỶ TRỌNG DOANH SỐ TỪ QUẢNG CÁO THEO GIAN HÀNG", "Doanh số QC (đ)")],
                          widths=[c[2] for c in cols]) + 2
     x.header(ws, hdr, cols, height=67)
-    line_style = p.styles({1: {"fill": x.fill(YELLOW)}, 0: {"font": x.font(bold=True, color=BLUE)}})
+    line_style = p.styles({2: {"fill": x.fill(YELLOW)}, 0: {"font": x.font(bold=True, color=BLUE)}})
     k, r = 0, hdr + 1
     for _, lines, total in shops:
         for i, (v, _kw) in enumerate(lines):
             v = list(v)
             if i:
-                v[0] = None  # file mau: ten gian chi ghi o dong dau cua gian
+                v[0] = v[1] = None  # file mau: ten gian (+ saleman) chi ghi o dong dau cua gian
             x.row(ws, r, cols, p.row(v), zebra=k % 2 == 1, height=40, styles=line_style)
             r += 1
             k += 1
@@ -819,7 +820,7 @@ def ads_sheet(ws, a, x, period, pick=None, pie=True):
         f"TACOS = chi phí QC / doanh thu Sapo của SKU đã gán (tốt: {T['tacos_low']:g}–{T['tacos_high']:g}%); riêng Quảng cáo Shop chia cho doanh thu cả gian.",
         "Doanh số QC lấy theo Shopee (chưa trừ huỷ, hoàn); doanh thu Sapo đã trừ.",
     ])
-    ws.freeze_panes = "D5" if hdr == 4 else "D1"  # co bieu do o tren: chi co dinh cot
+    ws.freeze_panes = "E5" if hdr == 4 else "E1"  # co bieu do o tren: chi co dinh cot
 
 
 TOP_COLS = [("SKU", None, 20, "center", TEAL), ("Tên Sản Phẩm", None, 54, "left", TEAL), ("Số Lượng", MONEY, 18, "center", TEAL),
