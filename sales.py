@@ -325,6 +325,11 @@ def get_report(start, end, progress=None, fresh=False):
         carry_salesmen(report)
     except Exception as e:
         log.warning("Khong chuyen duoc saleman sang ten gian moi: %s", e)
+    try:
+        import weekly
+        weekly.save_sales(report)
+    except Exception as e:  # khong luu duoc thi bao cao doanh thu van phai chay
+        log.warning("Khong luu duoc doanh thu tuan: %s", e)
     _cache.clear()
     _cache[key] = (time.time(), report)
     return report

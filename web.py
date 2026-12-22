@@ -19,6 +19,7 @@ import ads
 import lark_base
 import sales
 import sync
+import weekly
 
 lark_push_lock = threading.Lock()
 
@@ -228,6 +229,42 @@ class SalesJob:
 sales_job = SalesJob()
 
 
+class WeeklyJob:
+    """Tab Bao cao tuan: lay doanh thu Sapo cac tuan con thieu (sales.get_report tu luu vao weekly), khong dung toi ky dang xem."""
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.running = False
+        self.done = self.total = 0
+        self.error = None
+
+    def start(self, periods):
+        with self.lock:
+            if self.running:
+                return False
+            self.running, self.done, self.total, self.error = True, 0, len(periods), None
+
+        def worker():
+            try:
+                for start, end in periods:
+                    sync.log.info("Báo cáo tuần: lấy doanh thu Sapo %s → %s", start, end)
+                    sales.get_report(start, end, fresh=True)
+                    self.done += 1
+            except BaseException as e:
+                sync.log.error("LỖI báo cáo tuần: %s", e)
+                self.error = friendly_error(e).replace("Sapo/Haravan", "Sapo")
+            finally:
+                self.running = False
+
+        threading.Thread(target=worker, daemon=True).start()
+        return True
+
+    def status(self):
+        return {"running": self.running, "done": self.done, "total": self.total, "error": self.error}
+
+
+weekly_job = WeeklyJob()
+
+
 def scheduler():
     while True:
         s = state.settings
@@ -322,6 +359,9 @@ class Handler(BaseHTTPRequestHandler):
                 self.send(200, f.read(), "text/html; charset=utf-8")
         elif path == "/api/sales":
             self.send_json(sales_job.status())
+        elif path == "/api/weekly":
+            job = weekly_job.status()  # doc truoc build: job vua xong thi build chac chan co so moi
+            self.send_json({**weekly.build(parse_qs(urlparse(self.path).query).get("month", [""])[0]), "job": job})
         elif path == "/api/ads":
             q = parse_qs(urlparse(self.path).query)
             start, end = q.get("from", [""])[0], q.get("to", [""])[0]
@@ -390,6 +430,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json({"ok": False, "error": "Khoảng ngày không hợp lệ (tối đa 1 năm)"}, 400)
                 return
             ok = sales_job.start(start, end, bool(body.get("fresh")))
+            self.send_json({"ok": ok}, 200 if ok else 409)
+        elif path == "/api/weekly":
+            todo = weekly.periods(str(body.get("month", "")), missing_only=not body.get("fresh"))
+            ok = bool(todo) and weekly_job.start(todo)
             self.send_json({"ok": ok}, 200 if ok else 409)
         elif path == "/api/ads/upload":
             try:
