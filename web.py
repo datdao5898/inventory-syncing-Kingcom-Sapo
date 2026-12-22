@@ -20,6 +20,7 @@ import lark_base
 import sales
 import sync
 import weekly
+import weekly_xlsx
 
 lark_push_lock = threading.Lock()
 
@@ -362,6 +363,16 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/weekly":
             job = weekly_job.status()  # doc truoc build: job vua xong thi build chac chan co so moi
             self.send_json({**weekly.build(parse_qs(urlparse(self.path).query).get("month", [""])[0]), "job": job})
+        elif path == "/api/weekly.xlsx":
+            q = parse_qs(urlparse(self.path).query)
+            channel = q.get("ch", [""])[0]
+            try:
+                name, data = weekly_xlsx.to_xlsx(q.get("month", [""])[0], channel if channel in sales.CHANNEL_NAMES.values() else "")
+            except ImportError:
+                self.send(500, "May chu thieu thu vien openpyxl. Hay bao David Dao.", "text/plain; charset=utf-8")
+                return
+            self.send(200, data, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                      {"Content-Disposition": f'attachment; filename="{name}"'})
         elif path == "/api/ads":
             q = parse_qs(urlparse(self.path).query)
             start, end = q.get("from", [""])[0], q.get("to", [""])[0]

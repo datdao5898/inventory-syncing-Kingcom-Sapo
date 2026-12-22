@@ -468,6 +468,7 @@ table.wk td .star { color:#92400e; cursor:help; }
         <li>Tab <span class="kbd">Báo cáo tuần</span>: chọn tháng để xem doanh thu, số đơn, đơn / doanh thu / chi phí Ads và ROAS của từng tuần; bên dưới so từng gian hàng, hiệu quả Shopee Ads và doanh thu theo Saleman.</li>
         <li>Tuần tính từ <b>thứ 2 đến Chủ nhật, cắt theo tháng</b> (tháng 12/2026: 01–06, 07–13, 14–20, 21–27, 28–31) nên cộng các tuần đúng bằng cả tháng. Hãy xuất file Quảng cáo Shopee theo đúng các khoảng ngày này.</li>
         <li>Doanh thu Sapo từng tuần <b>tự lấy lần đầu rồi lưu lại</b>. Bấm <span class="kbd">Lấy lại số mới nhất</span> để cập nhật đơn huỷ / hoàn phát sinh sau.</li>
+        <li><span class="kbd">Tải Excel</span> trong tab này: báo cáo của tháng và sàn đang chọn, 4 sheet <b>Dashboard</b> (bảng + biểu đồ), <b>Theo gian hàng</b>, <b>Shopee Ads</b>, <b>Theo Saleman</b>. Khác nút Tải Excel ở đầu trang (báo cáo 1 kỳ theo file mẫu).</li>
         <li><b>▲▼</b> so với tuần liền trước, tính theo <b>trung bình mỗi ngày</b> vì có tuần chỉ 4–6 ngày. Tuần đang chạy chưa đủ ngày nên không so. Riêng dòng Tổng của số liệu Ads chỉ so các gian có file ở cả 2 tuần.</li>
         <li>Dấu <span style="color:#92400e">*</span> = file QC của gian đó không trùng đúng ngày của tuần; ô <b>–</b> ở cột Ads = chưa tải file QC tuần đó.</li>
       </ul>
@@ -499,7 +500,8 @@ table.wk td .star { color:#92400e; cursor:help; }
         <div><h2>Báo cáo doanh thu tuần</h2><p>So sánh các tuần trong tháng · doanh thu, số đơn từ Sapo · số liệu Ads từ file Quảng cáo Shopee đã tải lên</p></div>
         <div class="row"><select id="wk-month" title="Chọn tháng"></select>
           <div class="seg" id="wk-ch"><button data-ch="">Tất cả sàn</button><button data-ch="Shopee">Shopee</button><button data-ch="TikTok Shop">TikTok Shop</button></div>
-          <button id="wk-fresh" title="Lấy lại doanh thu Sapo mọi tuần của tháng này (đơn huỷ / hoàn sau đó làm số thay đổi)">Lấy lại số mới nhất</button></div>
+          <button id="wk-fresh" title="Lấy lại doanh thu Sapo mọi tuần của tháng này (đơn huỷ / hoàn sau đó làm số thay đổi)">Lấy lại số mới nhất</button>
+          <button id="wk-xlsx" title="Tải báo cáo của tháng và sàn đang chọn: Dashboard, Theo gian hàng, Shopee Ads, Theo Saleman"><svg class="i"><use href="#i-down"/></svg>Tải Excel</button></div>
       </div>
       <div id="wk-msg"></div>
     </div>
@@ -1484,7 +1486,7 @@ function renderWeekly() {
   $('#wk-month').innerHTML = r.months.map(m => '<option value="' + m + '">Tháng ' + Number(m.slice(5)) + '/' + m.slice(0, 4) + '</option>').join('');
   $('#wk-month').value = r.month;
   document.querySelectorAll('#wk-ch button').forEach(b => b.classList.toggle('on', b.dataset.ch === wkCh));
-  $('#wk-fresh').disabled = job.running;
+  $('#wk-fresh').disabled = $('#wk-xlsx').disabled = job.running;
   const rows = r.shops.filter(s => !wkCh || s.channel === wkCh), adRows = rows.filter(s => s.ads.some(Boolean));
   let msg = '';
   if (job.running) msg += '<div class="notice"><span class="spinner"></span>Đang lấy doanh thu Sapo từng tuần: ' + job.done + ' / ' + job.total + ' tuần…</div>';
@@ -1564,6 +1566,7 @@ function renderWeekly() {
 $('#wk-month').onchange = e => { wkMonth = e.target.value; loadWeekly(); };
 $('#wk-ch').onclick = e => { const b = e.target.closest('button'); if (b && wk) { wkCh = b.dataset.ch; renderWeekly(); } };
 $('#wk-fresh').onclick = () => fetchWeekly(true);
+$('#wk-xlsx').onclick = () => { if (wk) location.href = 'api/weekly.xlsx?month=' + wkMonth + '&ch=' + encodeURIComponent(wkCh); };
 $('#wk-msg').addEventListener('click', e => { if (e.target.id === 'wk-missing') fetchWeekly(false); });
 $('#wk-body').addEventListener('click', e => { const b = e.target.closest('#wk-pie-by button'); if (b) { wkPie = b.dataset.by; renderWeekly(); } });
 $('#wk-body').addEventListener('mousemove', e => { const el = e.target.closest('[data-tip]'); if (el) showTip(e, el.dataset.tip); else if (!e.target.closest('#wk-pie')) hideTip(); });
