@@ -365,9 +365,13 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json({**weekly.build(parse_qs(urlparse(self.path).query).get("month", [""])[0]), "job": job})
         elif path == "/api/weekly.xlsx":
             q = parse_qs(urlparse(self.path).query)
-            channel = q.get("ch", [""])[0]
+            try:  # ?sel={"ch", "weeks", "saleman", "shops", "sheets"} tu popup chon bo loc
+                sel = json.loads(q.get("sel", ["{}"])[0])
+                sel = sel if isinstance(sel, dict) else {}
+            except ValueError:
+                sel = {}
             try:
-                name, data = weekly_xlsx.to_xlsx(q.get("month", [""])[0], channel if channel in sales.CHANNEL_NAMES.values() else "")
+                name, data = weekly_xlsx.to_xlsx(q.get("month", [""])[0], sel)
             except ImportError:
                 self.send(500, "May chu thieu thu vien openpyxl. Hay bao David Dao.", "text/plain; charset=utf-8")
                 return

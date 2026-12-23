@@ -75,8 +75,8 @@ input[type=search] { flex:1; min-width:200px; }
 .cols { display:flex; align-items:flex-end; gap:12px; height:200px; padding-top:18px; }
 .cols .c { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:flex-end; height:100%; min-width:0; }
 .cols .c .v { font-size:12px; font-variant-numeric:tabular-nums; color:var(--text2); margin-bottom:4px; white-space:nowrap; }
-.cols .c .b { width:min(56px, 70%); background:var(--bar); border-radius:4px 4px 0 0; min-height:1px; }
-.cols .c:hover .b { background:var(--ink); }
+.cols .c .b { width:min(56px, 70%); background:var(--b, var(--bar)); border-radius:4px 4px 0 0; min-height:1px; }
+.cols .c:hover .b { background:var(--b, var(--ink)); filter:brightness(.92); }
 .cols-x { display:flex; gap:12px; border-top:1px solid #d4d4d8; padding-top:6px; }
 .cols-x div { flex:1; text-align:center; font-size:12px; color:var(--muted); line-height:1.35; min-width:0; }
 .cols-x b { color:var(--text2); font-weight:500; }
@@ -262,7 +262,7 @@ input.sm-in { width:96px; }
 .wk-small .sub-card { padding:12px; } .wk-small .cols { height:130px; gap:6px; } .wk-small .cols-x { gap:6px; }
 .wk-small .cols .c .v { font-size:11px; } .wk-small .cols .c .b { width:min(34px, 80%); }
 .cols .c .v small { display:block; text-align:center; color:var(--muted); font-size:11px; line-height:1.3; }
-.cols .c.run .b { background:repeating-linear-gradient(135deg, #a1a1aa 0 4px, #d4d4d8 4px 8px); }
+.cols .c.run .b { background:repeating-linear-gradient(135deg, var(--b, #a1a1aa) 0 4px, color-mix(in srgb, var(--b, #a1a1aa) 35%, #fff) 4px 8px); }
 .cols .c.none .v { color:var(--faint); font-size:11px; white-space:normal; text-align:center; }
 .gcols .c { flex-direction:row; align-items:flex-end; justify-content:center; gap:2px; }
 .gcols .c .b { width:min(30px, 24%); } .gcols .c:hover .b { filter:brightness(.92); }
@@ -310,6 +310,7 @@ table.wk td .star { color:#92400e; cursor:help; }
 .xl-sheet .opts label.extra { color:var(--text); font-weight:500; }
 .xl-sheet.off .opts { opacity:.45; }  /* van bam duoc: tick 1 o la bat lai sheet */
 .xl-modal footer { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:12px 20px; border-top:1px solid var(--line); flex-wrap:wrap; }
+.wx-dot { display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:6px; }
 @media (max-width:640px) { .xl-sheet .opts { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
 
 @media (max-width:900px) {
@@ -468,7 +469,7 @@ table.wk td .star { color:#92400e; cursor:help; }
         <li>Tab <span class="kbd">Báo cáo tuần</span>: chọn tháng để xem doanh thu, số đơn, đơn / doanh thu / chi phí Ads và ROAS của từng tuần; bên dưới so từng gian hàng, hiệu quả Shopee Ads và doanh thu theo Saleman.</li>
         <li>Tuần tính từ <b>thứ 2 đến Chủ nhật, cắt theo tháng</b> (tháng 12/2026: 01–06, 07–13, 14–20, 21–27, 28–31) nên cộng các tuần đúng bằng cả tháng. Hãy xuất file Quảng cáo Shopee theo đúng các khoảng ngày này.</li>
         <li>Doanh thu Sapo từng tuần <b>tự lấy lần đầu rồi lưu lại</b>. Bấm <span class="kbd">Lấy lại số mới nhất</span> để cập nhật đơn huỷ / hoàn phát sinh sau.</li>
-        <li><span class="kbd">Tải Excel</span> trong tab này: báo cáo của tháng và sàn đang chọn, 4 sheet <b>Dashboard</b> (bảng + biểu đồ), <b>Theo gian hàng</b>, <b>Shopee Ads</b>, <b>Theo Saleman</b>. Khác nút Tải Excel ở đầu trang (báo cáo 1 kỳ theo file mẫu).</li>
+        <li><span class="kbd">Tải Excel</span> trong tab này: bấm sẽ hiện hộp chọn <b>sàn, tuần, Saleman, gian hàng, sheet</b> cần xuất (mặc định lấy đủ, sàn theo tab đang xem); tổng và tỷ trọng trong file chỉ tính phần đã chọn. File có 4 sheet <b>Dashboard</b> (bảng + biểu đồ), <b>Theo gian hàng</b>, <b>Shopee Ads</b>, <b>Theo Saleman</b>. Khác nút Tải Excel ở đầu trang (báo cáo 1 kỳ theo file mẫu).</li>
         <li><b>▲▼</b> so với tuần liền trước, tính theo <b>trung bình mỗi ngày</b> vì có tuần chỉ 4–6 ngày. Tuần đang chạy chưa đủ ngày nên không so. Riêng dòng Tổng của số liệu Ads chỉ so các gian có file ở cả 2 tuần.</li>
         <li>Dấu <span style="color:#92400e">*</span> = file QC của gian đó không trùng đúng ngày của tuần; ô <b>–</b> ở cột Ads = chưa tải file QC tuần đó.</li>
       </ul>
@@ -501,7 +502,7 @@ table.wk td .star { color:#92400e; cursor:help; }
         <div class="row"><select id="wk-month" title="Chọn tháng"></select>
           <div class="seg" id="wk-ch"><button data-ch="">Tất cả sàn</button><button data-ch="Shopee">Shopee</button><button data-ch="TikTok Shop">TikTok Shop</button></div>
           <button id="wk-fresh" title="Lấy lại doanh thu Sapo mọi tuần của tháng này (đơn huỷ / hoàn sau đó làm số thay đổi)">Lấy lại số mới nhất</button>
-          <button id="wk-xlsx" title="Tải báo cáo của tháng và sàn đang chọn: Dashboard, Theo gian hàng, Shopee Ads, Theo Saleman"><svg class="i"><use href="#i-down"/></svg>Tải Excel</button></div>
+          <button id="wk-xlsx" title="Bấm để chọn sàn, tuần, Saleman, gian hàng và sheet trước khi tải"><svg class="i"><use href="#i-down"/></svg>Tải Excel</button></div>
       </div>
       <div id="wk-msg"></div>
     </div>
@@ -540,6 +541,14 @@ table.wk td .star { color:#92400e; cursor:help; }
   <div class="xl-body" id="xl-body"></div>
   <footer><div class="row"><button type="button" id="xl-all">Chọn tất cả</button><span class="small muted" id="xl-count"></span></div>
     <div class="row"><button type="button" id="xl-cancel">Huỷ</button><button type="button" class="primary" id="xl-go"><svg class="i"><use href="#i-down"/></svg>Tải Excel</button></div></footer>
+</div></div>
+<div class="xl-bg" id="wx-bg"><div class="xl-modal" role="dialog" aria-modal="true" aria-labelledby="wx-title">
+  <header><h3 id="wx-title">Lọc báo cáo tuần trước khi xuất</h3>
+    <p>Bỏ tick phần không cần. Tổng và tỷ trọng trong file chỉ tính phần đã chọn; ▲▼ vẫn so với tuần liền trước.</p></header>
+  <div class="xl-lang"><span>Sàn:</span><div class="seg" id="wx-ch"><button type="button" data-ch="">Tất cả sàn</button><button type="button" data-ch="Shopee">Shopee</button><button type="button" data-ch="TikTok Shop">TikTok Shop</button></div></div>
+  <div class="xl-body" id="wx-body"></div>
+  <footer><div class="row"><button type="button" id="wx-all">Chọn tất cả</button><span class="small muted" id="wx-count"></span></div>
+    <div class="row"><button type="button" id="wx-cancel">Huỷ</button><button type="button" class="primary" id="wx-go"><svg class="i"><use href="#i-down"/></svg>Tải Excel</button></div></footer>
 </div></div>
 
 <script>
@@ -1412,6 +1421,7 @@ const wkTried = {};  // thang da tu lay doanh thu Sapo trong lan mo trang nay (l
 const dm = d => d.slice(8) + '/' + d.slice(5, 7);
 const wkRange = w => w.from === w.to ? dm(w.from) : w.from.slice(8) + '–' + dm(w.to);
 const NO_SALEMAN = 'Chưa gán';
+const wkColor = w => 'var(--c' + ((w.n - 1) % 8 + 1) + ')';  // moi tuan 1 mau, giong file Excel (SERIES trong weekly_xlsx.py)
 const WK = {
   revenue: {label: 'Doanh thu', src: 'sales', f: money, good: 1}, orders: {label: 'Số đơn', src: 'sales', f: fmt, good: 1},
   conversions: {label: 'Đơn từ Ads', src: 'ads', f: fmt, good: 1}, gmv: {label: 'Doanh thu Ads', src: 'ads', f: money, good: 1},
@@ -1465,7 +1475,7 @@ function wkCols(rows, key, big) {
     const tip = '<b>Tuần ' + w.n + '</b> · ' + wkRange(w) + (w.running ? ' (đang chạy)' : '') + '<br>' + m.label + ': <b>' + exact + '</b>' +
       (big ? '<br>' + pct(v, sum) + ' doanh thu tháng' : '') + (d ? '<br>' + (d.pct >= 0 ? '+' : '') + num1(d.pct) + '% so với tuần trước' + (key === 'roas' ? '' : ' (TB/ngày)') : '');
     return '<div class="c' + (w.running ? ' run' : '') + '" data-tip="' + esc(tip) + '"><div class="v">' + m.f(v) + (big ? '<small>' + pct(v, sum) + '</small>' : '') + '</div>' +
-      '<div class="b" style="height:' + (78 * Math.max(v, 0) / max).toFixed(1) + '%"></div></div>';
+      '<div class="b" style="--b:' + wkColor(w) + '; height:' + (78 * Math.max(v, 0) / max).toFixed(1) + '%"></div></div>';
   }).join('') + '</div><div class="cols-x">' + W.map(w => '<div><b>' + (big ? 'Tuần ' : 'T') + w.n + '</b>' + (big ? '<br>' + wkRange(w) + (w.running ? '<br>đang chạy' : '') : '') + '</div>').join('') + '</div>';
 }
 const wkHead = (first, groups) => '<thead><tr class="grp"><th colspan="' + first.length + '"></th>' + groups.map(k => '<th class="gs" colspan="' + wk.weeks.length + '">' + WK[k].label + '</th>').join('') + '</tr>' +
@@ -1556,7 +1566,7 @@ function renderWeekly() {
     (r.ignored.length ? ' File QC không phải kỳ 1 tuần nên không tính ở đây: ' + r.ignored.map(p => dm(p.from) + '–' + dm(p.to)).join(', ') + '.' : '') + '</p>';
   $('#wk-body').innerHTML = h;
 
-  const items = wkPie === 'week' ? W.map((w, i) => ({name: 'Tuần ' + w.n, sub: wkRange(w), revenue: wkSum(rows, i, 'revenue') || 0}))
+  const items = wkPie === 'week' ? W.map((w, i) => ({name: 'Tuần ' + w.n, sub: wkRange(w), revenue: wkSum(rows, i, 'revenue') || 0, color: wkColor(w)}))
     : wkPie === 'saleman' ? by.map(b => ({name: b.name, sub: b.rows.length + ' gian', revenue: b.total, color: b.color}))
     : rows.map(s => ({name: s.shop + (s.channel === 'Shopee' ? '' : ' (TikTok)'), sub: '', revenue: s.sales.reduce((a, x) => a + (x ? x.revenue : 0), 0)}));
   const ps = topSlices(items, x => x.name, x => x.sub, () => '', n => 'Các gian khác (' + n + ')');
@@ -1566,7 +1576,59 @@ function renderWeekly() {
 $('#wk-month').onchange = e => { wkMonth = e.target.value; loadWeekly(); };
 $('#wk-ch').onclick = e => { const b = e.target.closest('button'); if (b && wk) { wkCh = b.dataset.ch; renderWeekly(); } };
 $('#wk-fresh').onclick = () => fetchWeekly(true);
-$('#wk-xlsx').onclick = () => { if (wk) location.href = 'api/weekly.xlsx?month=' + wkMonth + '&ch=' + encodeURIComponent(wkCh); };
+
+/* Popup loc truoc khi xuat Excel. wx.off[nhom] = cac muc da bo tick; moi lan mo deu chon du, san theo tab dang xem */
+let wx = null;
+const WX_SHEETS = [['Dashboard', 'bảng + biểu đồ'], ['Theo gian hàng', ''], ['Shopee Ads', ''], ['Theo Saleman', '']];
+const wxShopKey = s => s.channel + '|' + s.shop, wxSm = s => s.saleman || NO_SALEMAN;
+function wxGroups() {
+  const inCh = wk.shops.filter(s => !wx.ch || s.channel === wx.ch);
+  const sms = [...new Set(inCh.map(wxSm))].sort((a, b) => (a === NO_SALEMAN) - (b === NO_SALEMAN) || a.localeCompare(b, 'vi'));
+  const shops = inCh.filter(s => !wx.off.saleman.has(wxSm(s)));
+  const weeks = wk.weeks.filter(w => !wx.off.weeks.has(String(w.n))), sel = shops.filter(s => !wx.off.shops.has(wxShopKey(s)));
+  const ads = sel.some(s => wk.weeks.some((w, i) => weeks.includes(w) && s.ads[i]));
+  return [
+    {k: 'weeks', label: 'Tuần', items: wk.weeks.map(w => ({v: String(w.n), t: 'Tuần ' + w.n, sub: wkRange(w) + (w.running ? ' · đang chạy' : ''), color: wkColor(w)}))},
+    {k: 'saleman', label: 'Saleman', items: sms.map(n => ({v: n, t: n, sub: inCh.filter(s => wxSm(s) === n).length + ' gian'}))},
+    {k: 'shops', label: 'Gian hàng', items: shops.map(s => ({v: wxShopKey(s), t: s.shop, sub: s.channel === 'Shopee' ? '' : 'TikTok'}))},
+    {k: 'sheets', label: 'Sheet', items: WX_SHEETS.map(([v, sub]) => v === 'Shopee Ads' && !ads ? {v, t: v, sub: 'chưa có file QC cho phần đã chọn', no: true} : {v, t: v, sub})}
+  ];
+}
+const wxOn = g => g.items.filter(x => !x.no && !wx.off[g.k].has(x.v));
+function wxRender() {
+  const groups = wxGroups(), act = document.activeElement, focus = act && act.dataset && act.dataset.v != null ? [act.dataset.g, act.dataset.v] : null;
+  document.querySelectorAll('#wx-ch button').forEach(b => b.classList.toggle('on', b.dataset.ch === wx.ch));
+  $('#wx-body').innerHTML = groups.map(g => '<div class="xl-sheet"><div class="head"><b>' + g.label + '</b><span class="n">' + wxOn(g).length + '/' + g.items.length + '</span><span style="flex:1"></span>' +
+    '<button type="button" data-all="' + g.k + '">Chọn hết</button><button type="button" data-none="' + g.k + '">Bỏ hết</button></div><div class="opts" style="margin-left:0">' +
+    (g.items.length ? g.items.map(x => '<label' + (x.no ? ' class="fixed"' : '') + '><input type="checkbox" data-g="' + g.k + '" data-v="' + esc(x.v) + '"' + (x.no ? ' disabled' : wx.off[g.k].has(x.v) ? '' : ' checked') + '><span>' +
+      (x.color ? '<i class="wx-dot" style="background:' + x.color + '"></i>' : '') + esc(x.t) + (x.sub ? ' <span class="small muted">' + esc(x.sub) + '</span>' : '') + '</span></label>').join('') : '<span class="small muted">Chưa chọn Saleman nào</span>') + '</div></div>').join('');
+  if (focus) { const el = [...document.querySelectorAll('#wx-body input')].find(i => i.dataset.g === focus[0] && i.dataset.v === focus[1]); if (el) el.focus(); }
+  const empty = groups.filter(g => !wxOn(g).length).map(g => g.label);
+  $('#wx-count').textContent = empty.length ? 'Chưa chọn: ' + empty.join(', ') : groups.map(g => wxOn(g).length + ' ' + g.label.toLowerCase().replace('saleman', 'Saleman')).join(' · ');
+  $('#wx-go').disabled = !!empty.length;
+}
+const wxReset = ch => { wx = {ch, off: {weeks: new Set(), saleman: new Set(), shops: new Set(), sheets: new Set()}}; wxRender(); };
+const wxClose = () => $('#wx-bg').classList.remove('show');
+$('#wk-xlsx').onclick = () => { if (wk) { wxReset(wkCh); $('#wx-body').scrollTop = 0; $('#wx-bg').classList.add('show'); } };
+$('#wx-ch').onclick = e => { const b = e.target.closest('button'); if (b) { wx.ch = b.dataset.ch; wxRender(); } };
+$('#wx-body').addEventListener('change', e => { const d = e.target.dataset; if (d.g) { wx.off[d.g][e.target.checked ? 'delete' : 'add'](d.v); wxRender(); } });
+$('#wx-body').addEventListener('click', e => {
+  const b = e.target.closest('[data-all],[data-none]');
+  if (!b) return;
+  const g = wxGroups().find(x => x.k === (b.dataset.all || b.dataset.none));
+  g.items.forEach(x => wx.off[g.k][b.dataset.all ? 'delete' : 'add'](x.v));
+  wxRender();
+});
+$('#wx-all').onclick = () => wxReset(wx.ch);
+$('#wx-cancel').onclick = wxClose;
+$('#wx-bg').addEventListener('click', e => { if (e.target.id === 'wx-bg') wxClose(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#wx-bg').classList.contains('show')) wxClose(); });
+$('#wx-go').onclick = () => {
+  const sel = {ch: wx.ch};
+  wxGroups().forEach(g => { const on = wxOn(g); if (on.length < g.items.length) sel[g.k] = on.map(x => x.v); });  // chi gui nhom co bo bot
+  wxClose();
+  location.href = 'api/weekly.xlsx?month=' + wkMonth + '&sel=' + encodeURIComponent(JSON.stringify(sel));
+};
 $('#wk-msg').addEventListener('click', e => { if (e.target.id === 'wk-missing') fetchWeekly(false); });
 $('#wk-body').addEventListener('click', e => { const b = e.target.closest('#wk-pie-by button'); if (b) { wkPie = b.dataset.by; renderWeekly(); } });
 $('#wk-body').addEventListener('mousemove', e => { const el = e.target.closest('[data-tip]'); if (el) showTip(e, el.dataset.tip); else if (!e.target.closest('#wk-pie')) hideTip(); });

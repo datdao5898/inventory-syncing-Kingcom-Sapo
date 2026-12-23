@@ -17,8 +17,10 @@ CHANGE_GREY = '"▲ "0%;"▼ "0%;0%'            # chi phi: tang giam khong phai 
 NO_SALEMAN = "Chưa gán"
 SOURCE = {"revenue": "sales", "orders": "sales", "cost": "ads", "gmv": "ads", "conversions": "ads"}
 TR = '[>=10000000]#,##0,," tr";[>0]#,##0.0,," tr";0'  # nhan bieu do: trieu dong
-BAR, BAR_RUNNING = "3F3F46", "B4B4BB"
+GREY = "B4B4BB"
+# Mau cot: tuan n = mau thu n; saleman = mau theo thu tu ten. Cung bang mau voi web (--c1.. trong sales.html)
 SERIES = ["2A78D6", "EB6834", "1BAF7A", "EDA100", "E87BA4", "008300", "6250D6", "E34948"]  # cung thu tu mau voi web
+PIE = SERIES + ["0094C6", "B8650A"]
 
 
 # ---------------------------------------------------------------- cong tong (giong wkSum / wkChange tren web)
@@ -66,6 +68,10 @@ def _week(w):
     return f"Tuần {w['n']}" + (" (đang chạy)" if w["running"] else "")
 
 
+def _color(w):
+    return SERIES[(w["n"] - 1) % len(SERIES)]
+
+
 # ---------------------------------------------------------------- bieu do cot
 
 def _anchor(ws, cm, row, width, height):
@@ -84,11 +90,23 @@ def _anchor(ws, cm, row, width, height):
                          ext=XDRPositiveSize2D(cm_to_EMU(width), cm_to_EMU(height)))
 
 
-def _bar_chart(ws, title, series, cats, anchor, fmt, colors, running=None):
-    """series: [(ten, Reference gia tri)], truc ngang = tuan; running: vi tri tuan dang chay (to nhat, khi chi co 1 series)."""
+def _title(chart):
+    """Co chu tieu de co dinh (ban openpyxl tren server mac dinh rat to) va khong de len bieu do."""
+    from openpyxl.drawing.text import CharacterProperties, ParagraphProperties
+    chart.title.overlay = False
+    for para in chart.title.tx.rich.p:
+        para.pPr = ParagraphProperties(defRPr=CharacterProperties(sz=1100, b=True))
+        for run in para.r or []:
+            run.rPr = CharacterProperties(sz=1100, b=True)
+
+
+def _bar_chart(ws, title, series, cats, anchor, fmt, colors, weeks=None):
+    """series: [(ten, Reference gia tri)], truc ngang = tuan. colors: mau tung series; khi co weeks (1 series) thi
+    moi cot 1 mau theo tuan, tuan dang chay to soc nhu tren web."""
     from openpyxl.chart import BarChart, Series
     from openpyxl.chart.label import DataLabelList
     from openpyxl.chart.marker import DataPoint
+    from openpyxl.drawing.fill import ColorChoice, PatternFillProperties
     c = BarChart()
     c.type, c.title, c.gapWidth, c.overlap = "col", title, 60, -5
     c.series = [Series(ref, title=name) for name, ref in series]
@@ -96,15 +114,18 @@ def _bar_chart(ws, title, series, cats, anchor, fmt, colors, running=None):
     for s, color in zip(c.series, colors):
         s.graphicalProperties.solidFill = color
         s.graphicalProperties.line.noFill = True
-        if running is not None and len(series) == 1:
-            pt = DataPoint(idx=running)
-            pt.graphicalProperties.solidFill = BAR_RUNNING
+        for k, w in enumerate(weeks or []):
+            pt, own = DataPoint(idx=k), _color(w)
+            if w["running"]:
+                pt.graphicalProperties.pattFill = PatternFillProperties(prst="wdUpDiag", fgClr=ColorChoice(srgbClr=own), bgClr=ColorChoice(srgbClr="FFFFFF"))
+            else:
+                pt.graphicalProperties.solidFill = own
             pt.graphicalProperties.line.noFill = True
             s.dPt.append(pt)
     c.dataLabels = DataLabelList()
     c.dataLabels.showVal, c.dataLabels.numFmt, c.dataLabels.position = True, fmt, "outEnd"
     c.dataLabels.showSerName = c.dataLabels.showCatName = c.dataLabels.showLegendKey = c.dataLabels.showPercent = False
-    c.title.overlay = False
+    _title(c)
     if len(series) == 1:
         c.legend = None
     else:
@@ -121,7 +142,7 @@ def _start(ws, x, title, ncols, r, extra):
     from openpyxl.worksheet.properties import PageSetupProperties
     x.bar(ws, 1, title, ncols)
     y, m = r["month"].split("-")
-    x.info(ws, 2, ncols, "Tháng:", f"{m}/{y}", extra)
+    x.info(ws, 2, ncols, "Tháng:", f"{m}/{y}", (f"ĐANG LỌC: {r['filter']}. " if r["filter"] else "") + extra)
     ws.sheet_view.showGridLines = False
     ws.page_setup.orientation, ws.page_setup.paperSize = "landscape", 9  # in ra giay A4 ngang, vua 1 trang theo chieu rong
     ws.page_setup.fitToWidth, ws.page_setup.fitToHeight = 1, 0
@@ -130,29 +151,31 @@ def _start(ws, x, title, ncols, r, extra):
 
 def dashboard(ws, x, r, rows, scope):
     from openpyxl.chart import Reference
-    weeks, n = r["weeks"], len(r["weeks"])
+    from openpyxl.chart.marker import DataPoint
+    weeks, pick, n = r["weeks"], r["pick"], len(r["pick"])
+    part = n < len(weeks)  # chi xuat vai tuan
     cols = [("Tuần", None, 24, "left", NAVY), ("Thời gian", None, 18, "center", NAVY), ("Doanh thu (đ)", MONEY, 18, "right", BLUE),
-            ("Tỷ trọng tháng", PCT, 12, "right", BLUE), ("Số đơn", MONEY, 11, "right", BLUE), ("Đơn từ Ads", MONEY, 11, "right", TEAL),
+            ("Tỷ trọng" if part else "Tỷ trọng tháng", PCT, 12, "right", BLUE), ("Số đơn", MONEY, 11, "right", BLUE), ("Đơn từ Ads", MONEY, 11, "right", TEAL),
             ("Doanh thu Ads (đ)", MONEY, 18, "right", TEAL), ("Chi phí Ads (đ)", MONEY, 16, "right", TEAL), ("ROAS (Lần)", RATIO, 11, "right", TEAL),
             ("Số gian có file QC", MONEY, 12, "right", SLATE)]
     _start(ws, x, "BÁO CÁO DOANH THU TUẦN", len(cols), r, scope)
     x.header(ws, 4, cols, height=40)
-    month = sum(total(rows, i, "revenue") or 0 for i in range(n))
+    month = sum(total(rows, i, "revenue") or 0 for i in pick)
     keys = ("orders", "conversions", "gmv", "cost", "roas")
-    for i, w in enumerate(weeks):
-        rev = total(rows, i, "revenue")
-        x.row(ws, 5 + i, cols, [_week(w), _range(w), rev, rev / month if rev is not None and month else None] + [total(rows, i, k) for k in keys]
-              + [sum(1 for s in rows if s["ads"][i])], zebra=i % 2 == 1)
+    for k, i in enumerate(pick):
+        w, rev = weeks[i], total(rows, i, "revenue")
+        x.row(ws, 5 + k, cols, [_week(w), _range(w), rev, rev / month if rev is not None and month else None] + [total(rows, i, key) for key in keys]
+              + [sum(1 for s in rows if s["ads"][i])], zebra=k % 2 == 1)
     last = 4 + n
-    has_ads = any(any(s["ads"]) for s in rows)  # loc TikTok Shop / thang chua co file QC: de trong, khong ghi 0
-    add = lambda k: sum(total(rows, i, k) or 0 for i in range(n)) if k == "orders" or has_ads else None
-    x.row(ws, last + 1, cols, ["Cả tháng" if r["month_done"] else "Cả tháng (đến nay)", "", month, 1 if month else None, add("orders"), add("conversions"),
+    has_ads = _has_ads(r, rows)  # loc TikTok Shop / thang chua co file QC: de trong, khong ghi 0
+    add = lambda k: sum(total(rows, i, k) or 0 for i in pick) if k == "orders" or has_ads else None
+    x.row(ws, last + 1, cols, [r["total_label"], "", month, 1 if month else None, add("orders"), add("conversions"),
                                add("gmv"), add("cost"), add("gmv") / add("cost") if add("cost") else None, None], total=True)
     # Dong % so tuan truoc de doc nhanh su thay doi
     x.bar(ws, last + 3, "SO VỚI TUẦN TRƯỚC (theo trung bình mỗi ngày)", len(cols), size=11, height=28)
     k0 = last + 4
     ccols = [c if c[0] in ("Tuần", "Thời gian") else (c[0], CHANGE_GREY if "Chi phí" in c[0] else CHANGE) + c[2:] for c in cols]
-    shown = [i for i in range(1, n) if not weeks[i]["running"]]
+    shown = [i for i in pick if i and not weeks[i]["running"]]
     for k, i in enumerate(shown):
         ch = lambda key: change(weeks, rows, i, key)
         x.row(ws, k0 + k, ccols, [f"Tuần {weeks[i]['n']} so với tuần {weeks[i - 1]['n']}", "", ch("revenue"), None] + [ch(key) for key in keys] + [None], zebra=k % 2 == 1)
@@ -160,28 +183,38 @@ def dashboard(ws, x, r, rows, scope):
 
     cats = Reference(ws, min_col=1, min_row=5, max_row=last)
     col = lambda c: [(cols[c - 1][0], Reference(ws, min_col=c, min_row=5, max_row=last))]
-    running = next((i for i, w in enumerate(weeks) if w["running"]), None)
     W, H, ROW = 9.5, 7.5, 15 * 2.54 / 72  # cm; 3 bieu do / hang, dong dat cao 15 pt
     per = int(H / ROW) + 2                # so dong Excel cho 1 hang bieu do
     charts = [("Doanh thu theo tuần", 3, TR), ("Số lượng đơn hàng / tuần", 5, "#,##0")]
     if has_ads:
         charts += [("Đơn hàng từ Ads / tuần", 6, "#,##0"), ("Doanh thu Ads / tuần", 7, TR), ("Chi phí Ads / tuần", 8, TR), ("ROAS / tuần", 9, "0.0")]
     for k, (title, c, fmt) in enumerate(charts):
-        _bar_chart(ws, title, col(c), cats, _anchor(ws, k % 3 * (W + 0.35), r0 + k // 3 * per, W, H), fmt, [BAR], running)
+        _bar_chart(ws, title, col(c), cats, _anchor(ws, k % 3 * (W + 0.35), r0 + k // 3 * per, W, H), fmt, [SERIES[0]], [weeks[i] for i in pick])
     r2 = r0 + (len(charts) + 2) // 3 * per
     for k in range(r0, r2):
         ws.row_dimensions[k].height = 15
-    shops = [(s["shop"] + ("" if s["channel"] == "Shopee" else " (TikTok)"), sum(v["revenue"] for v in s["sales"] if v)) for s in rows]
-    end = sales.pies_block(ws, x, r2, [(shops, f"TỶ TRỌNG DOANH THU THÁNG {int(r['month'][5:])}", "Doanh thu (đ)")], [c[2] for c in cols])
+    shops = [(s["shop"] + ("" if s["channel"] == "Shopee" else " (TikTok)"), sum(s["sales"][i]["revenue"] for i in pick if s["sales"][i])) for s in rows]
+    end = sales.pies_block(ws, x, r2, [(shops, f"TỶ TRỌNG DOANH THU THÁNG {int(r['month'][5:])}" + (f" ({r['week_text'].upper()})" if part else ""), "Doanh thu (đ)")], [c[2] for c in cols])
     if month:
-        ws._charts[-1].title.overlay = ws._charts[-1].legend.overlay = False
+        pie = ws._charts[-1]
+        pie.legend.overlay = False
+        _title(pie)
+        items = sum(1 for _, v in shops if v > 0)
+        for k in range(min(items, 11)):  # 10 gian lon nhat + "Cac gian khac" (xam), cung mau voi web
+            pt = DataPoint(idx=k)
+            pt.graphicalProperties.solidFill = PIE[k] if k < 10 else GREY
+            pt.graphicalProperties.line.solidFill = "FFFFFF"
+            pie.series[0].dPt.append(pt)
     notes = ["Tuần tính từ thứ 2 đến Chủ nhật, cắt theo tháng nên cộng các tuần bằng đúng cả tháng.",
              "Doanh thu, số đơn: đơn Sapo theo ngày tạo đơn, không tính đơn huỷ, đã trừ tiền hoàn. Số liệu Ads theo file Quảng cáo Shopee (chưa trừ huỷ, hoàn).",
              "▲▼ tính theo trung bình mỗi ngày vì các tuần có thể khác số ngày; số liệu Ads của dòng tổng chỉ so các gian có file ở cả 2 tuần."]
-    no_sales = [w for w in weeks if not w["sales_at"]]
+    if r["filter"]:
+        notes.insert(0, f"ĐANG LỌC: {r['filter']}. Tổng và tỷ trọng chỉ tính phần đã chọn" + (": " + ", ".join(s["shop"] for s in rows) if r["shops_cut"] else "") + ".")
+    no_sales = [weeks[i] for i in pick if not weeks[i]["sales_at"]]
     if no_sales:
         notes.append("CHƯA LẤY ĐƯỢC doanh thu Sapo: " + ", ".join(f"tuần {w['n']}" for w in no_sales) + " → tổng tháng còn thiếu.")
-    for i, w in enumerate(weeks):  # giong canh bao tren web
+    for i in pick:  # giong canh bao tren web
+        w = weeks[i]
         lack = [s["shop"] for s in rows if not s["ads"][i] and any(a and a["cost"] for a in s["ads"])]
         if lack and not w["running"]:
             notes.append(f"Tuần {w['n']} ({_range(w)}): tổng Ads có thể thiếu, chưa có file QC của "
@@ -193,17 +226,17 @@ def dashboard(ws, x, r, rows, scope):
 
 def _long(ws, x, r, rows, title, cols, line, hint, groups):
     """Bang dai: moi gian x moi tuan 1 dong (loc duoc theo gian / saleman / tuan), cuoi bang la tong tung tuan."""
-    weeks, w_col = r["weeks"], [c[0] for c in cols].index("Tuần")
+    w_col = [c[0] for c in cols].index("Tuần")
     _start(ws, x, title, len(cols), r, hint)
     x.groups(ws, 3, groups)
     x.header(ws, 4, cols, height=40)
     k = 5
     for j, s in enumerate(rows):
-        for i, w in enumerate(weeks):
-            x.row(ws, k, cols, line([s], i, s), zebra=j % 2 == 1, height=21, styles={0: {"font": x.font(bold=True)}} if not i else {0: {"font": x.font(color=MUTED)}})
+        for i in r["pick"]:
+            x.row(ws, k, cols, line([s], i, s), zebra=j % 2 == 1, height=21, styles={0: {"font": x.font(bold=True)}} if i == r["pick"][0] else {0: {"font": x.font(color=MUTED)}})
             k += 1
     ws.auto_filter.ref = f"A4:{x.col(len(cols))}{max(k - 1, 4)}"
-    for i, w in enumerate(weeks):
+    for i in r["pick"]:
         x.row(ws, k, cols, line(rows, i, None), total=True, height=22)
         k += 1
     ws.freeze_panes = ws.cell(5, w_col + 2)
@@ -229,7 +262,7 @@ def shops_sheet(ws, x, r, rows):
 
 def ads_sheet(ws, x, r, rows):
     weeks = r["weeks"]
-    rows = sorted((s for s in rows if any(s["ads"])), key=lambda s: -sum(a["cost"] for a in s["ads"] if a))
+    rows = sorted((s for s in rows if _has_ads(r, [s])), key=lambda s: -sum(s["ads"][i]["cost"] for i in r["pick"] if s["ads"][i]))
     cols = [("Gian hàng", None, 26, "left", NAVY), ("Saleman", None, 13, "center", NAVY), ("Tuần", None, 20, "center", NAVY), ("Thời gian", None, 16, "center", NAVY),
             ("Chi phí Ads (đ)", MONEY, 16, "right", TEAL), ("So tuần trước", CHANGE_GREY, 11, "right", TEAL),
             ("Doanh thu Shopee Ads (đ)", MONEY, 18, "right", TEAL), ("So tuần trước", CHANGE, 11, "right", TEAL),
@@ -258,23 +291,24 @@ def ads_sheet(ws, x, r, rows):
 
 def saleman_sheet(ws, x, r, rows):
     from openpyxl.chart import Reference
-    weeks, n = r["weeks"], len(r["weeks"])
+    weeks, pick, n = r["weeks"], r["pick"], len(r["pick"])
+    prev = [i for i in pick if i]  # tuan dau thang khong co tuan truoc de so
     names = sorted({s["saleman"] or NO_SALEMAN for s in rows}, key=lambda s: (s == NO_SALEMAN, s.casefold()))
     all_names = sorted({s["saleman"] or NO_SALEMAN for s in r["shops"]}, key=lambda s: (s == NO_SALEMAN, s.casefold()))
-    color = {s: BAR_RUNNING if s == NO_SALEMAN or i >= len(SERIES) else SERIES[i] for i, s in enumerate(all_names)}  # mau theo ten, khong doi khi loc san
+    color = {s: GREY if s == NO_SALEMAN or i >= len(SERIES) else SERIES[i] for i, s in enumerate(all_names)}  # mau theo ten, khong doi khi loc san
     head = lambda w: f"Tuần {w['n']}\n{_range(w)}"
-    cols = [("Saleman", None, 24, "left", NAVY), ("Số gian", MONEY, 10, "right", NAVY)] + [(head(w), MONEY, 17, "right", BLUE) for w in weeks] + \
-           [("Cả tháng (đ)" if r["month_done"] else "Cả tháng (đ)\nđến nay", MONEY, 18, "right", BLUE), ("Tỷ trọng", PCT, 11, "right", BLUE)] + \
-           [(head(w), CHANGE, 14, "right", TEAL) for w in weeks[1:]]
+    cols = [("Saleman", None, 24, "left", NAVY), ("Số gian", MONEY, 10, "right", NAVY)] + [(head(weeks[i]), MONEY, 17, "right", BLUE) for i in pick] + \
+           [(r["total_label"].replace(" (", "\n(") + " (đ)", MONEY, 18, "right", BLUE), ("Tỷ trọng", PCT, 11, "right", BLUE)] + \
+           [(head(weeks[i]), CHANGE, 14, "right", TEAL) for i in prev]
     _start(ws, x, "DOANH THU THEO SALEMAN / TUẦN", len(cols), r, "Theo Saleman đang gán cho gian hàng trên tool.")
-    x.groups(ws, 3, [("SALEMAN", 2, NAVY), ("DOANH THU (đ)", n + 2, BLUE)] + ([("SO VỚI TUẦN TRƯỚC (TB / ngày)", n - 1, TEAL)] if n > 1 else []))
+    x.groups(ws, 3, [("SALEMAN", 2, NAVY), ("DOANH THU (đ)", n + 2, BLUE)] + ([("SO VỚI TUẦN TRƯỚC (TB / ngày)", len(prev), TEAL)] if prev else []))
     x.header(ws, 4, cols, height=40)
-    month = sum(total(rows, i, "revenue") or 0 for i in range(n))
+    month = sum(total(rows, i, "revenue") or 0 for i in pick)
 
     def line(label, part):
-        vals = [total(part, i, "revenue") for i in range(n)]
+        vals = [total(part, i, "revenue") for i in pick]
         s = sum(v or 0 for v in vals)
-        return [label, len(part)] + vals + [s, s / month if month else None] + [change(weeks, part, i, "revenue") for i in range(1, n)]
+        return [label, len(part)] + vals + [s, s / month if month else None] + [change(weeks, part, i, "revenue") for i in prev]
     for k, name in enumerate(names):
         x.row(ws, 5 + k, cols, line(name, [s for s in rows if (s["saleman"] or NO_SALEMAN) == name]), zebra=k % 2 == 1)
     end = 5 + len(names)
@@ -284,6 +318,7 @@ def saleman_sheet(ws, x, r, rows):
         _bar_chart(ws, "Doanh thu theo Saleman / tuần", series, Reference(ws, min_col=3, max_col=2 + n, min_row=4), _anchor(ws, 0, end + 2, 24, 10.5),
                    TR, [color[s] for s in names])
     ws.freeze_panes = "B5"
+    ws.page_setup.fitToHeight = 1
 
 
 def _fix_labels(data):
@@ -298,21 +333,52 @@ def _fix_labels(data):
     return out.getvalue()
 
 
-def to_xlsx(month="", channel=""):
-    """-> (ten file, noi dung). channel: '' = tat ca san, hoac 'Shopee' / 'TikTok Shop' (theo nut loc tren web)."""
+SHEETS = ["Dashboard", "Theo gian hàng", "Shopee Ads", "Theo Saleman"]
+
+
+def _has_ads(r, rows):
+    return any(s["ads"][i] for s in rows for i in r["pick"])
+
+
+def _choose(r, sel):
+    """Ap bo loc cua popup vao r, tra ve cac gian duoc chon. Muc nao khong gui len (hoac sai kieu) = lay het."""
+    want = {k: set(map(str, sel[k])) for k in ("weeks", "saleman", "shops") if isinstance(sel.get(k), list)}
+    channel = sel.get("ch") if sel.get("ch") in sales.CHANNEL_NAMES.values() else ""
+    rows = [s for s in r["shops"] if channel in ("", s["channel"]) and ("saleman" not in want or (s["saleman"] or NO_SALEMAN) in want["saleman"])]
+    kept = [s for s in rows if "shops" not in want or f"{s['channel']}|{s['shop']}" in want["shops"]]
+    weeks = r["weeks"]
+    r["pick"] = [i for i, w in enumerate(weeks) if "weeks" not in want or str(w["n"]) in want["weeks"]] or list(range(len(weeks)))
+    all_weeks = len(r["pick"]) == len(weeks)
+    r["week_text"] = "tuần " + ", ".join(str(weeks[i]["n"]) for i in r["pick"])
+    r["total_label"] = ("Cả tháng" if r["month_done"] else "Cả tháng (đến nay)") if all_weeks else "Tổng " + r["week_text"]
+    r["shops_cut"] = len(kept) < len(rows)
+    r["filter"] = " · ".join(([] if all_weeks else [r["week_text"]])
+                             + (["Saleman " + ", ".join(sorted(want["saleman"]))] if "saleman" in want else [])
+                             + ([f"{len(kept)}/{len(rows)} gian hàng"] if r["shops_cut"] else []))
+    return channel, kept
+
+
+def to_xlsx(month="", sel=None):
+    """-> (ten file, noi dung). sel (tu popup): {"ch": san, "weeks": [so tuan], "saleman": [ten], "shops": ["san|gian"],
+    "sheets": [ten sheet]}; thieu muc nao = lay het muc do."""
     from openpyxl import Workbook
+    sel = sel or {}
     r = weekly.build(month)
-    rows = [s for s in r["shops"] if channel in ("", s["channel"])]
+    channel, rows = _choose(r, sel)
+    sheets = [s for s in SHEETS if not isinstance(sel.get("sheets"), list) or s in sel["sheets"]] or SHEETS
     x, wb = sales.XL(), Workbook()
     wb.remove(wb.active)
-    at = min((w["sales_at"] for w in r["weeks"] if w["sales_at"]), default="")
+    at = min((r["weeks"][i]["sales_at"] for i in r["pick"] if r["weeks"][i]["sales_at"]), default="")
     scope = f"Sàn: {channel or 'Shopee + TikTok Shop'}. Nguồn: đơn hàng Sapo + file Quảng cáo Shopee." + (f" Lấy lúc {at[11:]} {at[8:10]}/{at[5:7]}/{at[:4]}." if at else "")
-    dashboard(wb.create_sheet("Dashboard"), x, r, rows, scope)
-    shops_sheet(wb.create_sheet("Theo gian hàng"), x, r, rows)
-    if any(any(s["ads"]) for s in rows):  # loc TikTok Shop / thang chua co file QC -> bo sheet nay
-        ads_sheet(wb.create_sheet("Shopee Ads"), x, r, rows)
-    saleman_sheet(wb.create_sheet("Theo Saleman"), x, r, rows)
+    if "Shopee Ads" in sheets and len(sheets) > 1 and not _has_ads(r, rows):  # loc TikTok Shop / chua co file QC -> bo sheet nay
+        sheets = [s for s in sheets if s != "Shopee Ads"]
+    for name in sheets:
+        ws = wb.create_sheet(name)
+        if name == "Dashboard":
+            dashboard(ws, x, r, rows, scope)
+        else:
+            {"Theo gian hàng": shops_sheet, "Shopee Ads": ads_sheet, "Theo Saleman": saleman_sheet}[name](ws, x, r, rows)
     buf = io.BytesIO()
     wb.save(buf)
-    suffix = {"Shopee": "_shopee", "TikTok Shop": "_tiktok"}.get(channel, "")
+    suffix = {"Shopee": "_shopee", "TikTok Shop": "_tiktok"}.get(channel, "") + ("_loc" if r["filter"] else "")
     return f"bao_cao_doanh_thu_tuan_{r['month']}{suffix}.xlsx", _fix_labels(sales.fix_core_dates(buf.getvalue()))
