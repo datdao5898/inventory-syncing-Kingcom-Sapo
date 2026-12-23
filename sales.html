@@ -469,7 +469,7 @@ table.wk td .star { color:#92400e; cursor:help; }
         <li>Tab <span class="kbd">Báo cáo tuần</span>: chọn tháng để xem doanh thu, số đơn, đơn / doanh thu / chi phí Ads và ROAS của từng tuần; bên dưới so từng gian hàng, hiệu quả Shopee Ads và doanh thu theo Saleman.</li>
         <li>Tuần tính từ <b>thứ 2 đến Chủ nhật, cắt theo tháng</b> (tháng 12/2026: 01–06, 07–13, 14–20, 21–27, 28–31) nên cộng các tuần đúng bằng cả tháng. Hãy xuất file Quảng cáo Shopee theo đúng các khoảng ngày này.</li>
         <li>Doanh thu Sapo từng tuần <b>tự lấy lần đầu rồi lưu lại</b>. Bấm <span class="kbd">Lấy lại số mới nhất</span> để cập nhật đơn huỷ / hoàn phát sinh sau.</li>
-        <li><span class="kbd">Tải Excel</span> trong tab này: bấm sẽ hiện hộp chọn <b>sàn, tuần, Saleman, gian hàng, sheet</b> cần xuất (mặc định lấy đủ, sàn theo tab đang xem); tổng và tỷ trọng trong file chỉ tính phần đã chọn. File có 4 sheet <b>Dashboard</b> (bảng + biểu đồ), <b>Theo gian hàng</b>, <b>Shopee Ads</b>, <b>Theo Saleman</b>. Khác nút Tải Excel ở đầu trang (báo cáo 1 kỳ theo file mẫu).</li>
+        <li><span class="kbd">Tải Excel</span> trong tab này: bấm sẽ hiện hộp chọn <b>ngôn ngữ file (Tiếng Việt / 中文), sàn, tuần, Saleman, gian hàng, sheet</b> cần xuất (mặc định lấy đủ, sàn theo tab đang xem); tổng và tỷ trọng trong file chỉ tính phần đã chọn. File có 4 sheet <b>Dashboard</b> (bảng + biểu đồ), <b>Theo gian hàng</b>, <b>Shopee Ads</b>, <b>Theo Saleman</b>. Khác nút Tải Excel ở đầu trang (báo cáo 1 kỳ theo file mẫu).</li>
         <li><b>▲▼</b> so với tuần liền trước, tính theo <b>trung bình mỗi ngày</b> vì có tuần chỉ 4–6 ngày. Tuần đang chạy chưa đủ ngày nên không so. Riêng dòng Tổng của số liệu Ads chỉ so các gian có file ở cả 2 tuần.</li>
         <li>Dấu <span style="color:#92400e">*</span> = file QC của gian đó không trùng đúng ngày của tuần; ô <b>–</b> ở cột Ads = chưa tải file QC tuần đó.</li>
       </ul>
@@ -502,7 +502,7 @@ table.wk td .star { color:#92400e; cursor:help; }
         <div class="row"><select id="wk-month" title="Chọn tháng"></select>
           <div class="seg" id="wk-ch"><button data-ch="">Tất cả sàn</button><button data-ch="Shopee">Shopee</button><button data-ch="TikTok Shop">TikTok Shop</button></div>
           <button id="wk-fresh" title="Lấy lại doanh thu Sapo mọi tuần của tháng này (đơn huỷ / hoàn sau đó làm số thay đổi)">Lấy lại số mới nhất</button>
-          <button id="wk-xlsx" title="Bấm để chọn sàn, tuần, Saleman, gian hàng và sheet trước khi tải"><svg class="i"><use href="#i-down"/></svg>Tải Excel</button></div>
+          <button id="wk-xlsx" title="Bấm để chọn ngôn ngữ, sàn, tuần, Saleman, gian hàng và sheet trước khi tải"><svg class="i"><use href="#i-down"/></svg>Tải Excel</button></div>
       </div>
       <div id="wk-msg"></div>
     </div>
@@ -545,6 +545,10 @@ table.wk td .star { color:#92400e; cursor:help; }
 <div class="xl-bg" id="wx-bg"><div class="xl-modal" role="dialog" aria-modal="true" aria-labelledby="wx-title">
   <header><h3 id="wx-title">Lọc báo cáo tuần trước khi xuất</h3>
     <p>Bỏ tick phần không cần. Tổng và tỷ trọng trong file chỉ tính phần đã chọn; ▲▼ vẫn so với tuần liền trước.</p></header>
+  <div class="xl-lang"><span>Ngôn ngữ file:</span>
+    <label><input type="radio" name="wx-lang" value="vi" checked> Tiếng Việt</label>
+    <label><input type="radio" name="wx-lang" value="zh"> 中文 (Tiếng Trung)</label>
+    <span class="small muted">Tên gian, tên Saleman giữ nguyên</span></div>
   <div class="xl-lang"><span>Sàn:</span><div class="seg" id="wx-ch"><button type="button" data-ch="">Tất cả sàn</button><button type="button" data-ch="Shopee">Shopee</button><button type="button" data-ch="TikTok Shop">TikTok Shop</button></div></div>
   <div class="xl-body" id="wx-body"></div>
   <footer><div class="row"><button type="button" id="wx-all">Chọn tất cả</button><span class="small muted" id="wx-count"></span></div>
@@ -1609,7 +1613,9 @@ function wxRender() {
 }
 const wxReset = ch => { wx = {ch, off: {weeks: new Set(), saleman: new Set(), shops: new Set(), sheets: new Set()}}; wxRender(); };
 const wxClose = () => $('#wx-bg').classList.remove('show');
-$('#wk-xlsx').onclick = () => { if (wk) { wxReset(wkCh); $('#wx-body').scrollTop = 0; $('#wx-bg').classList.add('show'); } };
+// Ngon ngu file: nho theo trinh duyet nhu popup Tai Excel o dau trang (cac muc loc thi khong nho)
+const wxLang = () => (document.querySelector('input[name=wx-lang]:checked') || {}).value || 'vi';
+$('#wk-xlsx').onclick = () => { if (wk) { wxReset(wkCh); let l = 'vi'; try { l = localStorage.getItem('wx-lang') || 'vi'; } catch (e) {} document.querySelectorAll('input[name=wx-lang]').forEach(r => r.checked = r.value === l); $('#wx-body').scrollTop = 0; $('#wx-bg').classList.add('show'); } };
 $('#wx-ch').onclick = e => { const b = e.target.closest('button'); if (b) { wx.ch = b.dataset.ch; wxRender(); } };
 $('#wx-body').addEventListener('change', e => { const d = e.target.dataset; if (d.g) { wx.off[d.g][e.target.checked ? 'delete' : 'add'](d.v); wxRender(); } });
 $('#wx-body').addEventListener('click', e => {
@@ -1624,7 +1630,8 @@ $('#wx-cancel').onclick = wxClose;
 $('#wx-bg').addEventListener('click', e => { if (e.target.id === 'wx-bg') wxClose(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#wx-bg').classList.contains('show')) wxClose(); });
 $('#wx-go').onclick = () => {
-  const sel = {ch: wx.ch};
+  const sel = {ch: wx.ch, lang: wxLang()};
+  try { localStorage.setItem('wx-lang', sel.lang); } catch (e) {}
   wxGroups().forEach(g => { const on = wxOn(g); if (on.length < g.items.length) sel[g.k] = on.map(x => x.v); });  // chi gui nhom co bo bot
   wxClose();
   location.href = 'api/weekly.xlsx?month=' + wkMonth + '&sel=' + encodeURIComponent(JSON.stringify(sel));

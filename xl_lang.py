@@ -158,3 +158,77 @@ def translator(lang, top_qty, thresholds):
             out = rx.sub(rep, out)
         return out
     return t
+
+
+# ---------------------------------------------------------------- file "Bao cao tuan" (weekly_xlsx.py)
+
+_WEEKLY = {
+    # ten sheet
+    "Dashboard": "总览", "Theo gian hàng": "按店铺", "Shopee Ads": "Shopee 广告", "Theo Saleman": "按销售负责人",
+    # tieu de / thanh / nhom cot
+    "BÁO CÁO DOANH THU TUẦN": "周营业额报告", "SO SÁNH DOANH THU THEO GIAN HÀNG": "各店铺营业额对比",
+    "SO SÁNH HIỆU QUẢ SHOPEE ADS": "SHOPEE 广告效果对比", "DOANH THU THEO SALEMAN / TUẦN": "各销售负责人每周营业额",
+    "SO VỚI TUẦN TRƯỚC (theo trung bình mỗi ngày)": "与上周对比（按日均）", "SO VỚI TUẦN TRƯỚC (TB / ngày)": "与上周对比（日均）",
+    "GIAN HÀNG": "店铺", "DOANH THU & ĐƠN HÀNG": "营业额与订单", "SHOPEE ADS": "SHOPEE 广告", "HIỆU QUẢ SHOPEE ADS": "SHOPEE 广告效果",
+    "SALEMAN": "销售负责人", "DOANH THU (đ)": "营业额（越南盾）", "Tháng:": "月份：",
+    # cot
+    "Tuần": "周次", "Thời gian": "日期（月/日）", "Tỷ trọng tháng": "占当月比重", "Số đơn": "订单数", "Đơn từ Ads": "广告订单数",
+    "Doanh thu Ads (đ)": "广告销售额（越南盾）", "Doanh thu từ Ads (đ)": "广告销售额（越南盾）", "Doanh thu Shopee Ads (đ)": "Shopee 广告销售额（越南盾）",
+    "Chi phí Ads (đ)": "广告费用（越南盾）", "Số gian có file QC": "有广告文件的店铺数", "So tuần trước": "较上周", "Sàn": "平台", "Số gian": "店铺数",
+    # bieu do
+    "Doanh thu theo tuần": "每周营业额", "Số lượng đơn hàng / tuần": "每周订单数", "Đơn hàng từ Ads / tuần": "每周广告订单数",
+    "Doanh thu Ads / tuần": "每周广告销售额", "Chi phí Ads / tuần": "每周广告费用", "ROAS / tuần": "每周 ROAS",
+    "Doanh thu theo Saleman / tuần": "各销售负责人每周营业额",
+    # nhan dong / ghi chu tung dong
+    "Chưa gán": "未分配", "Chưa có file QC": "尚无广告文件", "Không phát sinh chi phí": "无广告费用",
+    # ghi chu cuoi Dashboard
+    "Tuần tính từ thứ 2 đến Chủ nhật, cắt theo tháng nên cộng các tuần bằng đúng cả tháng.":
+        "每周为周一至周日，并按月份截断，因此各周相加等于全月。",
+    "Doanh thu, số đơn: đơn Sapo theo ngày tạo đơn, không tính đơn huỷ, đã trừ tiền hoàn. Số liệu Ads theo file Quảng cáo Shopee (chưa trừ huỷ, hoàn).":
+        "营业额、订单数：Sapo 订单，按下单日期统计，不含已取消订单，已扣除退款。广告数据来自 Shopee 广告文件（未扣除取消、退款）。",
+    "▲▼ tính theo trung bình mỗi ngày vì các tuần có thể khác số ngày; số liệu Ads của dòng tổng chỉ so các gian có file ở cả 2 tuần.":
+        "▲▼ 按日均计算，因为各周天数可能不同；合计行的广告数据仅对比两周都有广告文件的店铺。",
+}
+
+# Chu ghep cua file tuan: thay tung doan, theo thu tu
+_WEEKLY_PATTERNS = [(re.compile(p), r) for p, r in [
+    (r"Tuần (\d+) so với tuần (\d+)", r"第\1周 对比 第\2周"),
+    (r"(?i)\btuần (\d+(?:, \d+)*)", lambda m: "第" + m[1].replace(", ", "、") + "周"),
+    (r" \(đang chạy\)", " （进行中）"),
+    (r"^Cả tháng", "全月"),
+    (r" ?\(đến nay\)", "（截至目前）"),
+    (r"(?<=[周月）]) \(đ\)$", "（越南盾）"),
+    (r"^TỶ TRỌNG DOANH THU THÁNG (\d+)", r"\1月营业额占比"),
+    (r"ĐANG LỌC: ", "已筛选："),
+    (r"(?<=[：·] )Saleman |(?<=：)Saleman ", "销售负责人 "),
+    (r"(\d+/\d+) gian hàng", r"\1 家店铺"),
+    (r"^(\d+/\d+) gian có file QC$", r"\1 家店铺有广告文件"),
+    (r"^File QC kỳ ", "广告文件周期 "),
+    (r"(已筛选：[^.]+)\. ", r"\1。"),
+    (r"Tổng và tỷ trọng chỉ tính phần đã chọn(.*)\.$", r"合计与占比仅统计所选部分\1。"),
+    (r"Sàn: ([^.]+)\. ", r"平台：\1。"),
+    (r"Nguồn: đơn hàng Sapo \+ file Quảng cáo Shopee\.", "数据来源：Sapo 订单 + Shopee 广告文件。"),
+    (r" Lấy lúc ([\d:]+) (\d\d)/(\d\d)/(\d{4})\.", r"数据时间：\4-\3-\2 \1。"),
+    (r"So tuần trước: theo trung bình mỗi ngày\. Ô trống ở cột Ads = chưa có file QC tuần đó\.", "较上周：按日均计算。广告列为空 = 该周尚无广告文件。"),
+    (r"ROAS = doanh thu Ads / chi phí Ads\. Dòng Tổng chỉ so các gian có file QC ở cả 2 tuần\.",
+     "ROAS = 广告销售额 / 广告费用。合计行仅对比两周都有广告文件的店铺。"),
+    (r"Theo Saleman đang gán cho gian hàng trên tool\.", "按工具中店铺当前分配的销售负责人统计。"),
+    (r"CHƯA LẤY ĐƯỢC doanh thu Sapo: ", "未能获取 Sapo 营业额："),
+    (r" → tổng tháng còn thiếu\.", " → 当月合计不完整。"),
+    (r": tổng Ads có thể thiếu, chưa có file QC của gian nào\.", "：广告合计可能不完整，所有店铺均尚无广告文件。"),
+    (r": tổng Ads có thể thiếu, chưa có file QC của ", "：广告合计可能不完整，以下店铺尚无广告文件："),
+    (r"Chưa gán", "未分配"),
+]]
+
+
+def weekly_translator(t):
+    """Boc them ban dich cua file Bao cao tuan quanh ham t (tieng Trung) cua translator()."""
+    def tw(s):
+        if not isinstance(s, str) or not s:
+            return s
+        if s in _WEEKLY:
+            return _WEEKLY[s]
+        for rx, rep in _WEEKLY_PATTERNS:
+            s = rx.sub(rep, s)
+        return t(s)
+    return tw
